@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>old_fashion タスクボード</title>
-<meta name="claude:search" content="方眼紙の背景に付箋を並べた、シンプルなスクラム用タスクボード。PRODUCT BACKLOG・TODO・DOING・DONEの4列に担当者入りの付箋を置き、ドラッグや矢印で動かせる。付箋の追加・削除と、スプリント表示の切り替えができる。ホワイトボードやカンバンに近いページ。">
+<meta name="claude:search" content="方眼紙の背景に付箋を並べた、シンプルなスクラム用タスクボード。PRODUCT BACKLOG・TODO・DOING・DONEの4列に担当者入りの付箋を置き、ドラッグや矢印で動かせる。全部の付箋を横長の1画面に並べるスクショ用表示もある。付箋の追加・削除と、スプリント表示の切り替えができる。ホワイトボードやカンバンに近いページ。">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#15171c);--grid:light-dark(#dbe7f5,#262c38);--ink:#141414;--sub:light-dark(#555,#aaa);--pink:#f586b5;--lime:#b6ec06;--cyan:#86dcec;--orange:#ff9d0a}
@@ -33,6 +33,15 @@ button{font:inherit;color:inherit;cursor:pointer}
 .legend i{width:12px;height:12px;border-radius:50%}
 @media(max-width:700px){.board{grid-template-columns:repeat(4,minmax(140px,1fr))}.side{grid-column:1/-1;display:flex;gap:12px;align-items:center}.side .spr{width:130px;flex:none}.legend{flex-direction:row;flex-wrap:wrap;margin:0}}
 :focus-visible{outline:3px solid #3d3dff;outline-offset:2px}
+.mode{position:fixed;right:14px;bottom:14px;background:var(--orange);border:0;min-height:44px;padding:0 16px;font-weight:800;box-shadow:2px 3px 4px #0003;z-index:5}
+body.shot .board{display:flex;flex-direction:column;gap:10px;padding:12px;max-width:none;overflow:visible}
+body.shot .side{display:flex;gap:14px;align-items:center}body.shot .side .spr{width:200px;white-space:nowrap;flex:none;height:44px;font-size:13px}body.shot .side .spr br{display:none}
+body.shot .legend{flex-direction:row;gap:14px;margin:0}
+body.shot .col{flex-direction:row;flex-wrap:wrap;min-height:0;gap:6px;padding:0;align-items:stretch}
+body.shot .head{width:110px;height:auto;min-height:58px;font-size:16px;flex:none}body.shot .head.small{font-size:11px}
+body.shot .task{width:132px;min-height:58px;padding:5px 4px 4px;font-size:12px;gap:1px}
+body.shot .who{font-size:10px;padding:0 6px}body.shot .sp{font-size:10px}
+body.shot .ctl,body.shot .add,body.shot .mode{display:none}
 dialog{border:0;padding:18px;background:var(--cyan);color:var(--ink);box-shadow:3px 4px 8px #0005;width:min(320px,90vw)}
 dialog::backdrop{background:#0006}
 dialog input,dialog select{width:100%;font:inherit;font-size:16px;min-height:44px;margin:4px 0 10px;border:0;padding:6px 8px}
@@ -40,6 +49,7 @@ dialog .row{display:flex;gap:8px;justify-content:flex-end}
 dialog .row button{min-height:44px;padding:0 14px;border:0;background:#fff;font-weight:800}
 </style>
 <main class="board" id="board"></main>
+<button class="mode" id="mode">スクショ用表示</button>
 <dialog id="dlg"><form id="f" method="dialog">
  <b>付箋を追加</b>
  <input id="fTitle" placeholder="タスク名" required aria-label="タスク名">
@@ -60,20 +70,21 @@ const seed=[["s",1,"リサーチ"],["s",1,"企画書まとめ"],["s",1,"アセ�
 ["s",6,"動画編集"],["s",6,"パワーポイント資料作成"],["k",6,"Itch.io掲載コンテンツ制作"],["k",6,"ゲームプレイ動画の公開"],["t",6,"itch.io掲載"],["all",6,"作品発表会"],["all",7,"アフターフォロー"]]
 .map(([who,sp,title],i)=>({id:"t"+i,who,sp,title,st:sp===1?"done":sp===2?"todo":"backlog"}));
 const KEY="old_fashion_sticky_v1";
-let tasks=seed,cur=2;
+let tasks=seed,cur=2,shot=location.hash==="#shot";
 try{const s=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(s?.tasks))tasks=s.tasks;if(s?.cur)cur=s.cur}catch(e){}
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify({tasks,cur}))}catch(e){}};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=i=>document.getElementById(i);
 function render(){
  const pad=n=>String(n).padStart(2,"0");
- let h=`<div class="side"><button class="note spr" id="spr" title="押すとスプリントを切り替え">SPRINT<br>#${pad(cur)}<br>${SPRINTS[cur]}</button><div class="legend">${Object.values(PEOPLE).map(([n,c])=>`<span><i style="background:${c}"></i>${esc(n)}</span>`).join("")}</div></div>`;
+ let h=`<div class="side"><button class="note spr" id="spr" title="押すとスプリントを切り替え">SPRINT <br>#${pad(cur)} <br>${SPRINTS[cur]}</button><div class="legend">${Object.values(PEOPLE).map(([n,c])=>`<span><i style="background:${c}"></i>${esc(n)}</span>`).join("")}</div></div>`;
  h+=COLS.map(([k,l,cls],ci)=>{
   const list=tasks.filter(t=>t.st===k).sort((a,b)=>a.sp-b.sp);
   return `<section class="col" data-st="${k}"><div class="note head ${cls}">${l}</div>${list.map(t=>{const [n,c]=PEOPLE[t.who]||PEOPLE.all;return `<div class="note task${k==="done"?" done":""}" draggable="true" data-id="${esc(t.id)}"><div>${esc(t.title)}</div><span class="who" style="background:${c}">${esc(n)}</span><span class="sp">Sp#${pad(t.sp)}</span><div class="ctl">${ci>0?`<button data-mv="-1" aria-label="左へ">←</button>`:""}${ci<3?`<button data-mv="1" aria-label="右へ">→</button>`:""}<button data-del aria-label="削除">×</button></div></div>`}).join("")}${k==="backlog"?`<button class="add" id="addBtn">＋ 付箋を追加</button>`:""}</section>`}).join("");
- $("board").innerHTML=h;
+ $("board").innerHTML=h;document.body.classList.toggle("shot",shot);$("mode").textContent=shot?"通常表示に戻す":"スクショ用表示";
 }
 document.addEventListener("click",e=>{
+ if(e.target.closest("#mode")){shot=!shot;render();return}
  if(e.target.closest("#spr")){cur=cur%7+1;save();render();return}
  if(e.target.closest("#addBtn")){$("fSp").value=String(cur);$("dlg").showModal();$("fTitle").focus();return}
  const n=e.target.closest(".task");if(!n)return;const t=tasks.find(x=>x.id===n.dataset.id);if(!t)return;
@@ -89,6 +100,8 @@ $("fWho").innerHTML=Object.entries(PEOPLE).map(([k,[n]])=>`<option value="${k}">
 $("fSp").innerHTML=SPRINTS.slice(1).map((d,i)=>`<option value="${i+1}">Sp#0${i+1}（${d}）</option>`).join("");
 $("cancel").addEventListener("click",()=>$("dlg").close());
 $("f").addEventListener("submit",e=>{e.preventDefault();const v=$("fTitle").value.trim();if(!v)return;tasks.push({id:"n"+Date.now(),who:$("fWho").value,sp:+$("fSp").value,title:v,st:"backlog"});save();$("f").reset();$("dlg").close();render()});
+addEventListener("keydown",e=>{if(e.key==="Escape"&&shot){shot=false;render()}});
+addEventListener("hashchange",()=>{shot=location.hash==="#shot";render()});
 render();
 }
 </script>
