@@ -45,11 +45,72 @@ namespace Kagosuki
             Clamp();
         }
 
+        /// <summary>町の全体を見ている（建物が小さいので、クリックは地区への移動にする）</summary>
+        public bool IsWide => cam.orthographicSize > 13f;
+
+        const float GlideTime = 0.45f;
+        bool gliding;
+        float glideT, fromSize, toSize;
+        Vector2 fromPos, toPos;
+
+        /// <summary>なめらかに動いて、その場所を映す</summary>
+        public void GoTo(Vector2 p, float size)
+        {
+            fromPos = transform.position;
+            fromSize = cam.orthographicSize;
+            toPos = p;
+            toSize = Mathf.Clamp(size, MinSize, MaxSize);
+            glideT = 0f;
+            gliding = true;
+        }
+
+        public void ShowAll() => GoTo(bounds.center, MaxSize);
+
+        void Glide()
+        {
+            glideT = Mathf.Min(1f, glideT + Time.unscaledDeltaTime / GlideTime);
+            float k = Mathf.SmoothStep(0f, 1f, glideT);
+            cam.orthographicSize = Mathf.Lerp(fromSize, toSize, k);
+            var p = Vector2.Lerp(fromPos, toPos, k);
+            transform.position = new Vector3(p.x, p.y, transform.position.z);
+            Clamp();
+            if (glideT >= 1f) gliding = false;
+        }
+
+        /// <summary>指定した場所をまん中に映す。全体を見ているときは、近くまで寄る</summary>
+        public void Focus(Vector2 p)
+        {
+            gliding = false;
+            if (IsWide) cam.orthographicSize = 8.5f;
+            transform.position = new Vector3(p.x, p.y, transform.position.z);
+            Clamp();
+        }
+
+        /// <summary>倒壊のときに画面をゆらす</summary>
+        public void Shake() => StartCoroutine(ShakeRoutine());
+
+        System.Collections.IEnumerator ShakeRoutine()
+        {
+            var home = transform.position;
+            for (float t = 0f; t < 0.9f; t += Time.unscaledDeltaTime)
+            {
+                transform.position = home + (Vector3)(Random.insideUnitCircle * 0.22f * (1f - t / 0.9f));
+                yield return null;
+            }
+            transform.position = home;
+        }
+
         float MaxSize => Mathf.Max(MinSize, Mathf.Min(bounds.height / 2f, bounds.width / 2f / cam.aspect));
 
         void LateUpdate()
         {
             if (cam == null) return;
+            if (gliding)
+            {
+                pressing = dragging = false;
+                Glide();
+                return;
+            }
             if (IsBlocked != null && IsBlocked())
             {
                 pressing = dragging = false;

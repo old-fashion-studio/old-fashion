@@ -10,10 +10,20 @@ namespace Kagosuki
     {
         const string Folder = "Art/Buildings/";
 
-        static readonly string[] HouseNames = { "house_wood", "house_wood2", "house_samurai", "house_old", "house_plaster" };
+        // 地区ごとに、家の見た目を変える
+        static readonly string[] TownHouses = { "house_wood", "house_wood2", "house_plaster", "house_modern", "house_modern" };
+        static readonly string[] FumotoHouses = { "house_samurai", "house_samurai", "house_plaster", "house_old" };
+        static readonly string[] FarmHouses = { "house_thatch", "house_thatch", "house_old", "house_wood" };
 
-        public static Sprite RandomHouse() => Load(HouseNames[Random.Range(0, HouseNames.Length)]);
+        public static Sprite RandomHouse(Area a)
+        {
+            var names = a == Area.Town ? TownHouses : a == Area.Fumoto ? FumotoHouses : FarmHouses;
+            return Load(names[Random.Range(0, names.Length)]);
+        }
+
         public static Sprite Vacant => Load("akiya");
+        public static Sprite Broken => Load("akiya_broken");
+        public static Sprite Ruin => Load("akiya_ruin");
         public static Sprite Renovated => Load("house_renovated");
         public static Sprite Facility => Load("cafe");
         public static Sprite Plaza => Load("plaza");

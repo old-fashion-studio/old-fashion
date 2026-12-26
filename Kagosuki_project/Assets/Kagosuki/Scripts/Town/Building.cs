@@ -20,6 +20,24 @@ namespace Kagosuki
         public string WaitingReason { get; private set; }
         public bool IsWaiting => WaitUntilMonth >= 0;
 
+        /// <summary>「3番地」のような呼び名</summary>
+        public string Label { get; set; } = "";
+        public bool IsGrandma { get; set; }
+        public Area Area => Areas.At(transform.position);
+        /// <summary>再生した家に、もう人が住んでいるか</summary>
+        public bool Inhabited { get; private set; }
+        /// <summary>再生は終わったが、住む人がまだ決まっていない</summary>
+        public bool NeedsResident => !IsGrandma && !Inhabited && (State == BuildingState.Renovated || State == BuildingState.Matched);
+
+        public void SetInhabited(bool on)
+        {
+            Inhabited = on;
+            Refresh();
+        }
+        public Sprite CurrentSprite => body.sprite;
+        public Color CurrentTint => body.color;
+
+        SpriteRenderer glow;
         TownManager town;
         Sprite houseSprite; // この区画の「人が住んでいる家」の絵（ランダムに決める）
         SpriteRenderer body;
@@ -29,7 +47,7 @@ namespace Kagosuki
         public void Init(TownManager t)
         {
             town = t;
-            houseSprite = BuildingArt.RandomHouse();
+            houseSprite = BuildingArt.RandomHouse(Area);
 
             body = gameObject.AddComponent<SpriteRenderer>();
             body.sprite = PlaceholderArt.Square;
@@ -49,11 +67,21 @@ namespace Kagosuki
             m.transform.localScale = Vector3.one * (markerArt != null ? 1.1f : 0.45f);
             marker.sortingOrder = 1000;
 
+            // 明かりのともった家の、窓まわりのあたたかい光
+            glow = new GameObject("Glow").AddComponent<SpriteRenderer>();
+            glow.transform.SetParent(transform, false);
+            glow.transform.localPosition = new Vector3(0f, -0.05f, 0f);
+            glow.sprite = PlaceholderArt.Glow;
+            glow.sortingOrder = body.sortingOrder + 1;
+
             Refresh();
         }
 
         void Update()
         {
+            if (glow.enabled)
+                glow.color = new Color(1f, 0.8f, 0.4f, 0.32f + Mathf.Sin(Time.time * 1.5f + transform.position.x) * 0.06f);
+
             // タスクマークをふわふわ上下させる
             if (marker != null && marker.enabled)
             {
@@ -69,6 +97,7 @@ namespace Kagosuki
             Owner = owner;
             Damage = 0;
             Collapsed = false;
+            Inhabited = false;
             VacantSinceMonth = month;
             WaitUntilMonth = -1;
             Refresh();
@@ -97,6 +126,32 @@ namespace Kagosuki
         {
             Collapsed = true;
             Refresh();
+            StartCoroutine(Dust());
+        }
+
+        /// <summary>倒れたときに舞い上がる土ぼこり</summary>
+        System.Collections.IEnumerator Dust()
+        {
+            var puffs = new SpriteRenderer[12];
+            for (int i = 0; i < puffs.Length; i++)
+            {
+                puffs[i] = new GameObject("Dust").AddComponent<SpriteRenderer>();
+                puffs[i].transform.SetParent(transform, false);
+                puffs[i].sprite = PlaceholderArt.Glow;
+                puffs[i].sortingOrder = body.sortingOrder + 2;
+            }
+            for (float t = 0f; t < 1f; t += Time.unscaledDeltaTime / 2.5f)
+            {
+                for (int i = 0; i < puffs.Length; i++)
+                {
+                    float a = i * Mathf.PI * 2f / puffs.Length;
+                    puffs[i].transform.localPosition = new Vector3(Mathf.Cos(a), Mathf.Sin(a) * 0.5f, 0f) * (0.15f + t * 0.6f);
+                    puffs[i].transform.localScale = Vector3.one * (0.35f + t * 0.6f);
+                    puffs[i].color = new Color(0.72f, 0.64f, 0.54f, 0.9f * (1f - t));
+                }
+                yield return null;
+            }
+            foreach (var p in puffs) Destroy(p.gameObject);
         }
 
         public void StartWaiting(int untilMonth, string reason)
@@ -129,6 +184,9 @@ namespace Kagosuki
                 body.color = BodyColor();
             }
 
+            // 住む人が決まるまでは、明かりはともらない
+            glow.enabled = Inhabited || State == BuildingState.Facility || State == BuildingState.Plaza;
+
             bool showMarker = State == BuildingState.Vacant;
             marker.enabled = showMarker;
             if (showMarker)
@@ -144,7 +202,7 @@ namespace Kagosuki
         {
             BuildingState.Occupied => houseSprite,
             BuildingState.Matched => houseSprite,
-            BuildingState.Vacant => BuildingArt.Vacant,
+            BuildingState.Vacant => Collapsed ? BuildingArt.Ruin : Damage >= 2 ? BuildingArt.Broken : BuildingArt.Vacant,
             BuildingState.Renovated => BuildingArt.Renovated,
             BuildingState.Facility => BuildingArt.Facility,
             BuildingState.Plaza => BuildingArt.Plaza,
@@ -154,7 +212,9 @@ namespace Kagosuki
         /// <summary>空き家は傷むほど暗く、倒壊したらさらに暗くする</summary>
         Color ArtTint()
         {
+            if (NeedsResident) return new Color(0.72f, 0.74f, 0.82f);
             if (State != BuildingState.Vacant) return Color.white;
+            if (Collapsed && body.sprite == BuildingArt.Ruin) return Color.white;
             if (Collapsed) return new Color(0.38f, 0.34f, 0.34f);
             float v = 0.92f - Damage * 0.13f;
             return new Color(v, v, v * 0.95f);
@@ -182,7 +242,7 @@ namespace Kagosuki
             // 右クリック・ホイールボタンや、マップをドラッグで動かしたあとの指離しはクリックにしない
             if (eventData.button != PointerEventData.InputButton.Left) return;
             if (CameraController.SuppressClick) return;
-            town.OnBuildingClicked(this);
+            if (!town.ZoomInFirst(transform.position)) town.OnBuildingClicked(this);
         }
     }
 }

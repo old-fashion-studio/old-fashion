@@ -11,10 +11,94 @@ namespace Kagosuki
     /// </summary>
     public static class UIKit
     {
-        public static readonly Color Ink = new Color(0.16f, 0.13f, 0.12f);
+        public static readonly Color Ink = new Color32(0x33, 0x19, 0x18, 255);       // 墨
         public static readonly Color Paper = new Color(0.98f, 0.95f, 0.88f);
         public static readonly Color Accent = new Color(0.86f, 0.42f, 0.25f);
-        public static readonly Color ButtonColor = new Color(0.97f, 0.87f, 0.66f);
+        public static readonly Color ButtonColor = new Color32(0xFD, 0xEB, 0xC3, 255); // 生成り
+
+        public static readonly Color Indigo = new Color32(0x0D, 0x21, 0x44, 255); // 切子紺
+        public static readonly Color Crimson = new Color32(0xB7, 0x0C, 0x2E, 255); // 切子紅
+        public static readonly Color Sky = new Color32(0x7A, 0xB4, 0xF1, 255);     // 藍の照り
+        public static readonly Color Gold = new Color32(0xE9, 0xBA, 0x72, 255);    // 金
+        public static readonly Color Pale = new Color32(0xFC, 0xF8, 0xDF, 255);    // 生成りの淡（紺の上の文字）
+        public static readonly Color Pink = new Color32(0xFD, 0xB4, 0xD1, 255);    // 桜色
+        public const string NoteHex = "#5a3a2c"; // ボタンの小さい文字
+
+        /// <summary>枠の絵（Resources/Art/UI）を使う。もようのある枠は、のばさずにくり返す</summary>
+        public static Image Skin(this Image img, string name)
+        {
+            var s = Resources.Load<Sprite>("Art/UI/" + name);
+            if (s == null) return img;
+            img.sprite = s;
+            img.type = name == "frame_window" || name.StartsWith("kiriko_") ? Image.Type.Tiled : Image.Type.Sliced;
+            return img;
+        }
+
+        /// <summary>切子の枠と桜島の飾りがついた、イベント用の窓を作る</summary>
+        public static RectTransform CreateWindow(Transform parent, Vector2 size)
+        {
+            var win = CreateImage(parent, Color.white, "Window").Skin("frame_window");
+            Place(win.rectTransform, new Vector2(0.5f, 0.5f), Vector2.zero, size);
+            var top = CreateImage(win.transform, Color.white, "Ornament").Skin("emblem_sakurajima");
+            top.raycastTarget = false;
+            Place(top.rectTransform, new Vector2(0.5f, 1f), Vector2.zero, new Vector2(192f, 54f));
+            top.rectTransform.pivot = new Vector2(0.5f, 0f);
+            top.rectTransform.anchoredPosition = new Vector2(0f, -3f);
+            return win.rectTransform;
+        }
+
+        /// <summary>窓の見出し。紺の帯に金の文字、右に桜島のかげ</summary>
+        public static Text CreateTitle(RectTransform window, string text, int size, TextAnchor align = TextAnchor.MiddleLeft)
+        {
+            var band = CreateImage(window, Indigo, "TitleBand");
+            band.raycastTarget = false;
+            var rt = band.rectTransform;
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(48f, -118f);
+            rt.offsetMax = new Vector2(-48f, -48f);
+            var mt = CreateImage(rt, Color.white, "Sakurajima").Skin("bar_sakurajima");
+            mt.raycastTarget = false;
+            Place(mt.rectTransform, new Vector2(1f, 0f), new Vector2(-8f, 0f), new Vector2(220f, 64f));
+            var line = CreateImage(rt, Gold, "Line");
+            line.raycastTarget = false;
+            line.rectTransform.anchorMin = Vector2.zero;
+            line.rectTransform.anchorMax = new Vector2(1f, 0f);
+            line.rectTransform.offsetMin = new Vector2(0f, -4f);
+            line.rectTransform.offsetMax = Vector2.zero;
+            var t = CreateText(rt, text, size, Gold, align, "Title");
+            Stretch(t.rectTransform, 24, 0, 24, 0);
+            return t;
+        }
+
+        /// <summary>ボタンの左に、色の帯と絵をつけて見分けやすくする</summary>
+        public static void Decorate(Button button, Sprite icon, Color? strip, float iconSize)
+        {
+            float x = 24f;
+            if (strip.HasValue)
+            {
+                var s = CreateImage(button.transform, strip.Value, "Strip");
+                s.raycastTarget = false;
+                s.rectTransform.anchorMin = Vector2.zero;
+                s.rectTransform.anchorMax = new Vector2(0f, 1f);
+                s.rectTransform.offsetMin = new Vector2(9f, 9f);
+                s.rectTransform.offsetMax = new Vector2(27f, -9f);
+                x = 42f;
+            }
+            if (icon == null) return;
+            var ic = CreateImage(button.transform, Color.white, "Icon");
+            ic.sprite = icon;
+            ic.preserveAspect = true;
+            ic.raycastTarget = false;
+            Place(ic.rectTransform, new Vector2(0f, 0.5f), new Vector2(x, 1f), Vector2.one * iconSize);
+        }
+
+        /// <summary>窓の中身を消す（飾りは残す）</summary>
+        public static void Clear(RectTransform window)
+        {
+            for (int i = window.childCount - 1; i >= 0; i--)
+                if (window.GetChild(i).name != "Ornament") UnityEngine.Object.Destroy(window.GetChild(i).gameObject);
+        }
 
         static Font font;
 
@@ -44,6 +128,7 @@ namespace Kagosuki
             cam.orthographicSize = orthoSize;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = background;
+            if (UnityEngine.Object.FindAnyObjectByType<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             if (cam.GetComponent<Physics2DRaycaster>() == null) cam.gameObject.AddComponent<Physics2DRaycaster>();
             return cam;
         }
@@ -148,7 +233,7 @@ namespace Kagosuki
 
         public static Button CreateButton(Transform parent, string label, int size, Action onClick, Color? bg = null)
         {
-            var img = CreateImage(parent, bg ?? ButtonColor, "Button");
+            var img = CreateImage(parent, bg ?? ButtonColor, "Button").Skin("frame_button");
             var btn = img.gameObject.AddComponent<Button>();
             var colors = btn.colors;
             colors.highlightedColor = new Color(1f, 1f, 1f, 1f);
@@ -158,7 +243,9 @@ namespace Kagosuki
             if (onClick != null) btn.onClick.AddListener(() => onClick());
 
             var t = CreateText(img.transform, label, size, Ink, TextAnchor.MiddleCenter, "Label");
-            Stretch(t.rectTransform, 12, 4, 12, 4);
+            t.supportRichText = true;
+            t.lineSpacing = 0.85f; // 2行のボタンでも、枠に文字がかからないように
+            Stretch(t.rectTransform, 18, 10, 18, 2);
             return btn;
         }
 

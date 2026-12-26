@@ -55,6 +55,33 @@ namespace Kagosuki
             }
         }
 
+        static Sprite glow;
+
+        /// <summary>まん中が明るく、外へ消えていく丸い光</summary>
+        public static Sprite Glow
+        {
+            get
+            {
+                if (glow == null)
+                {
+                    const int n = 32;
+                    var tex = NewTexture(n);
+                    var px = new Color[n * n];
+                    var c = new Vector2((n - 1) / 2f, (n - 1) / 2f);
+                    for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float a = Mathf.Clamp01(1f - Vector2.Distance(new Vector2(x, y), c) / (n / 2f));
+                        px[y * n + x] = new Color(1f, 1f, 1f, a * a);
+                    }
+                    tex.SetPixels(px);
+                    tex.Apply();
+                    glow = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), n);
+                }
+                return glow;
+            }
+        }
+
         static Texture2D NewTexture(int n)
         {
             return new Texture2D(n, n, TextureFormat.RGBA32, false)

@@ -62,6 +62,13 @@ namespace Kagosuki
                 sb.Append($"  相続もめ-{b.inheritancePenalty}");
             }
 
+            // 古い家の解体は、石綿の対策で費用がかさむ。補助金があれば心配がなくなる
+            if (p == Proposal.Demolish && o.asbestos && !useSubsidy)
+            {
+                rate -= b.asbestosPenalty;
+                sb.Append($"  石綿の費用-{b.asbestosPenalty}");
+            }
+
             if (useSubsidy)
             {
                 int bonus = concern == Concern.Cost ? b.subsidyBonusForCost : b.subsidyBonus;

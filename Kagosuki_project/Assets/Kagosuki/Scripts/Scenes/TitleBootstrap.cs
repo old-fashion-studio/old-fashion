@@ -1,42 +1,52 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
-using UnityEngine.UI;
 
 namespace Kagosuki
 {
-    /// <summary>タイトル画面とプロローグ。背景・ロゴの絵ができたら差し替える</summary>
+    /// <summary>タイトル画面と、アルバムをめくるプロローグ</summary>
     public class TitleBootstrap : MonoBehaviour
     {
-        static readonly string[] PrologueLines =
+        // 文章を変えたいときは、ここを書きかえる。絵は Resources/Art/Prologue/
+        static readonly AlbumBook.Page[] Prologue =
         {
-            "鹿児島県 薩摩川内市では、",
-            "令和2年から令和7年にかけて",
-            "人口が約5,000人減っている……",
-            "",
-            "鹿児島県は「使い道のない空き家」の",
-            "割合が13.6%で全国1位。",
-            "",
-            "祖母の家を相続したわたしは、",
-            "数年ぶりにこの町へ帰ってきた。",
-            "",
-            "この町を、もう一度好きになれる町に。",
+            new AlbumBook.Page
+            {
+                picture = "page1", title = "祖母の家",
+                body = "薩摩川内市で生まれた私は、\n子どもの頃、祖母の家でよく過ごした。\n\n夏は縁側で、あつあつのさつま揚げ。\n秋には、近所の人に手を引かれて\n大綱引を見に行った。\n\n私は、この町が大好きだった。",
+            },
+            new AlbumBook.Page
+            {
+                picture = "page2", title = "久しぶりの町",
+                body = "進学で町を出て、私は20歳になった。\n\n祖母が亡くなり、あの家を\n私が相続することになった。\n\n久しぶりに歩く、夕方の商店街。\nシャッターの下りた店。暗い窓。\n\n「こんなに、静かだったっけ……」",
+            },
+            new AlbumBook.Page
+            {
+                picture = "page3", title = "写真と日記",
+                body = "祖母の家で、古い写真と日記を見つけた。\n写真の中で、祖母と私が笑っている。\n\n日記の最後のページには、こうあった。\n\n<color=#B70C2E>「となりの家も、空き家になった。\n　この通りに、また人の声が\n　もどりますように」</color>",
+            },
+            new AlbumBook.Page
+            {
+                picture = "page4", title = "明かりの消えた家",
+                body = "調べてみて、初めて知った。\n\nこの5年で、薩摩川内市の人口は\n約5,000人減った。\n鹿児島県の「使い道のない空き家」の\n割合は13.6％。全国1位。\n\n明かりの消えた家の一軒一軒に、\n手放せない理由や、\n動けない事情がある。",
+            },
+            new AlbumBook.Page
+            {
+                picture = "page5", title = "私にできること",
+                body = "くわしいことは、まだわからない。\nでも、祖母が好きだったこの町を、\nこのままにはしたくない。\n\nまずは、祖母の家に明かりを灯そう。\nそして5年で、みんなが\n暮らし続けたいと思える町にしたい。\n\nこの町を、もう一度\n好きになれる町に。",
+            },
         };
 
-        const float ScrollSpeed = 70f;
-
         GameObject titleRoot;
-        GameObject prologueRoot;
-        RectTransform prologueText;
-        bool scrolling;
+        Canvas canvas;
 
         void Start()
         {
             UIKit.EnsureCamera(new Color(0.96f, 0.72f, 0.5f), 5.6f);
             UIKit.AddBackground("title_bg");
             UIKit.EnsureEventSystem();
-            var canvas = UIKit.CreateCanvas("UI", 0);
+            Sound.PlayBgm("bgm_title");
+            canvas = UIKit.CreateCanvas("UI", 0);
 
-            // ---- タイトル ----
             titleRoot = UIKit.CreateRect("Title", canvas.transform).gameObject;
             UIKit.Stretch((RectTransform)titleRoot.transform);
 
@@ -54,48 +64,13 @@ namespace Kagosuki
             var quit = UIKit.CreateButton(titleRoot.transform, "おわる", 40, Application.Quit, new Color(0.9f, 0.9f, 0.85f));
             UIKit.Place((RectTransform)quit.transform, new Vector2(0.5f, 0.5f), new Vector2(0f, -300f), new Vector2(420f, 90f));
 #endif
-
-            // ---- プロローグ ----
-            var black = UIKit.CreateImage(canvas.transform, Color.black, "Prologue");
-            UIKit.Stretch(black.rectTransform);
-            prologueRoot = black.gameObject;
-
-            var text = UIKit.CreateText(black.transform, string.Join("\n", PrologueLines), 52, Color.white, TextAnchor.UpperCenter, "Lines");
-            text.lineSpacing = 1.4f;
-            prologueText = text.rectTransform;
-            prologueText.anchorMin = new Vector2(0.5f, 0f);
-            prologueText.anchorMax = new Vector2(0.5f, 0f);
-            prologueText.pivot = new Vector2(0.5f, 1f);
-            prologueText.sizeDelta = new Vector2(1500f, 1200f);
-            prologueText.anchoredPosition = Vector2.zero;
-
-            var skip = UIKit.CreateButton(black.transform, "スキップ ▶▶", 32, GoToMain, new Color(1f, 1f, 1f, 0.85f));
-            UIKit.Place((RectTransform)skip.transform, new Vector2(1f, 0f), new Vector2(-40f, 40f), new Vector2(300f, 70f));
-
-            prologueRoot.SetActive(false);
         }
 
         void StartPrologue()
         {
+            Sound.Play("se_page");
             titleRoot.SetActive(false);
-            prologueRoot.SetActive(true);
-            scrolling = true;
-        }
-
-        void Update()
-        {
-            if (!scrolling) return;
-            var p = prologueText.anchoredPosition;
-            p.y += ScrollSpeed * Time.deltaTime;
-            prologueText.anchoredPosition = p;
-            // 文章がすべて画面の上に抜けたらメインへ
-            if (p.y > 1080f + 1200f) GoToMain();
-        }
-
-        void GoToMain()
-        {
-            scrolling = false;
-            SceneManager.LoadScene("Main");
+            AlbumBook.Create(canvas.transform, Prologue, () => SceneManager.LoadScene("Main"));
         }
     }
 }

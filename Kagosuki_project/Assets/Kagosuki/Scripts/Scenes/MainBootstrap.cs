@@ -35,9 +35,16 @@ namespace Kagosuki
             time.Init(balance);
             stats = gameObject.AddComponent<StatsManager>();
 
-            HUD.Create(canvas.transform, time, stats);
+            var hud = HUD.Create(canvas.transform, balance, time, stats);
             toast = Toast.Create(canvas.transform);
             var panel = ConsultationPanel.Create(canvas.transform, balance, time, stats);
+
+            var survey = SurveyPanel.Create(canvas.transform, balance, time);
+            var eventPanel = EventPanel.Create(canvas.transform, time);
+            var quiz = QuizPanel.Create(canvas.transform, balance, time, stats);
+            banner = StageBanner.Create(canvas.transform, time);
+            var queue = gameObject.AddComponent<EventQueue>();
+            queue.Init(time);
 
             stats.OnStageUp += OnStageUp;
             stats.OnMeterFull += EndGame;
@@ -46,8 +53,35 @@ namespace Kagosuki
 
             var town = new GameObject("Town").AddComponent<TownManager>();
             panel.SetTown(town);
+            survey.SetTown(town);
+            town.SetSurvey(survey);
+            town.SetQuiz(quiz, queue, eventPanel);
             town.Init(balance, time, stats, panel, toast);
             this.town = town;
+
+            var events = gameObject.AddComponent<TownEvents>();
+            events.Init(balance, time, stats, town, eventPanel, toast);
+            town.SetEvents(events);
+            var ash = gameObject.AddComponent<AshManager>();
+            ash.Init(balance, time, stats, town, toast, quiz, queue);
+            events.SetAsh(ash);
+            life = gameObject.AddComponent<TownLife>();
+            life.Init(balance, time, stats, town, eventPanel, queue, events);
+            events.SetLife(life);
+            town.SetLife(life);
+            hud.SetLife(life);
+            var scenery = new GameObject("Scenery").AddComponent<TownScenery>();
+            scenery.transform.SetParent(town.transform, false);
+            scenery.Init(town.Map, life, time, town.StartView);
+            stats.OnChanged += scenery.Refresh;
+            scenery.Refresh();
+            var tug = TugPanel.Create(canvas.transform, time);
+            gameObject.AddComponent<Festivals>().Init(time, stats, life, eventPanel, queue, events, tug, scenery);
+            hud.SetAsh(ash);
+            hud.SetEvents(events);
+            stats.OnChanged += town.UpdatePopulation;
+            town.UpdatePopulation();
+            Sound.PlayBgm("bgm_town_" + stats.Stage);
 
             cam.backgroundColor = StageColors[Mathf.Clamp(stats.Stage, 0, StageColors.Length - 1)];
             town.SetStageTint(stats.Stage);
@@ -57,19 +91,27 @@ namespace Kagosuki
                 // 広いマップ：ドラッグで移動、ホイールで拡大縮小。相談中は動かさない
                 var cc = cam.gameObject.AddComponent<CameraController>();
                 cc.IsBlocked = () => time.Paused;
-                cc.Init(town.MapBounds.Value, town.StartView, 7f);
-                toast.Show("ドラッグで町を見わたせる。ホイールで拡大・縮小");
+                // 祖母の家と、すぐ上の市役所・会社・お店のマークまで見えるように、少し上を映す
+                cc.Init(town.MapBounds.Value, town.Grandma.transform.position + new Vector3(0f, 2.5f, 0f), 7f);
+                town.SetCamera(cc);
+                AreaBar.Create(hud.transform, town, cc);
+                toast.Show("下のボタンで、地区をえらべる。ドラッグとホイールでも動かせる");
             }
             toast.Show("空き家のマークをクリックして、持ち主の相談に乗ろう");
+
+            new Tutorial(eventPanel, town).Start();
         }
 
         TownManager town;
+        TownLife life;
+        StageBanner banner;
 
         void OnStageUp(int stage)
         {
             cam.backgroundColor = StageColors[Mathf.Clamp(stage, 0, StageColors.Length - 1)];
             if (town != null) town.SetStageTint(stage);
-            toast.Show($"町が「{Texts.StageName(stage)}」になった！", Toast.Good);
+            Sound.PlayBgm("bgm_town_" + stage);
+            banner.Show(stage);
         }
 
         void EndGame()
@@ -79,10 +121,18 @@ namespace Kagosuki
             time.Stop();
 
             if (stats.Meter >= 1f) GameResult.Ending = EndingType.Akiya;
-            else if (stats.Achievement >= balance.goodAchievement && stats.Attraction >= balance.goodAttraction)
+            else if (stats.Achievement >= balance.goodAchievement && stats.Attraction >= balance.goodAttraction && life.Exchange >= balance.goodExchange)
                 GameResult.Ending = EndingType.Machizukuri;
             else GameResult.Ending = EndingType.Normal;
 
+            var missing = new System.Collections.Generic.List<string>();
+            if (stats.Achievement < balance.goodAchievement) missing.Add($"達成度{balance.goodAchievement}%");
+            if (stats.Attraction < balance.goodAttraction) missing.Add($"魅力度{balance.goodAttraction}");
+            if (life.Exchange < balance.goodExchange) missing.Add($"交流度{balance.goodExchange}");
+            GameResult.Missing = string.Join("・", missing);
+            GameResult.Exchange = life.Exchange;
+            GameResult.LeftPeople = life.LeftPeople;
+            GameResult.Voice = life.Voice();
             GameResult.Attraction = stats.Attraction;
             GameResult.Achievement = stats.Achievement;
             GameResult.Newcomers = stats.Newcomers;

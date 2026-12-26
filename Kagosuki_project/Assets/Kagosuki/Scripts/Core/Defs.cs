@@ -66,11 +66,21 @@ namespace Kagosuki
             _ => "",
         };
 
+        /// <summary>提案ボタンの2行目の説明</summary>
+        public static string ProposalNote(Proposal p) => p switch
+        {
+            Proposal.Renovate => "直して、また人が住める家にする",
+            Proposal.Reuse => "建物を残して、カフェや特産品の店にする",
+            Proposal.FindUser => "持ち主のかわりに、使ってくれる人をさがす",
+            Proposal.Demolish => "家をなくして、安全な広場にする",
+            _ => "",
+        };
+
         public static string ProposalSuccess(Proposal p) => p switch
         {
-            Proposal.Renovate => "リフォームが決まった！ 移住者が住めるようになった。",
+            Proposal.Renovate => "リフォームが決まった！ これで、人をむかえる準備ができた。",
             Proposal.Reuse => "カフェ兼特産品ショップとして生まれ変わった！",
-            Proposal.FindUser => "空き家バンクで借りたい人が見つかった！",
+            Proposal.FindUser => "空き家バンクに登録できた！ 全国の人に、この家を見てもらえる。",
             Proposal.Demolish => "解体して広場になった。倒壊の心配がなくなった。",
             _ => "",
         };
@@ -81,7 +91,7 @@ namespace Kagosuki
             BuildingState.Vacant => "空き家",
             BuildingState.Renovated => "リフォームした家（移住者が暮らしている）",
             BuildingState.Facility => "カフェ兼特産品ショップ",
-            BuildingState.Matched => "空き家バンクで借り手が見つかった家",
+            BuildingState.Matched => "空き家バンクで借り手が見つかり、人が暮らしている家",
             BuildingState.Plaza => "広場",
             _ => "",
         };
@@ -99,7 +109,7 @@ namespace Kagosuki
         {
             int year = monthIndex / 12 + 1;
             int month = (monthIndex + 3) % 12 + 1;
-            return $"{year}年目 {month}月";
+            return $"{year}年目 {Seasons.Name(Seasons.Of(monthIndex))} {month}月";
         }
     }
 }

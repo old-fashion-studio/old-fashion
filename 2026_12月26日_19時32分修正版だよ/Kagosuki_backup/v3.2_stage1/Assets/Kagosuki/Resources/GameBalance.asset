@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b4e9808f629e35e41bf4e702209b4697, type: 3}
+  m_Name: GameBalance
+  m_EditorClassIdentifier: Assembly-CSharp::Kagosuki.GameBalance
+  totalMonths: 60
+  secondsPerMonth: 12
+  gridWidth: 6
+  gridHeight: 4
+  initialVacant: 6
+  initialUnknownOwner: 2
+  unknownOwnerChance: 0.25
+  monthsPerNewVacancy: 3
+  monthsPerDamage: 12
+  hiddenConcernChance: 0.3
+  meterMax: 28
+  damageWeight: 0.5
+  startAttraction: 500
+  targetTasks: 60
+  startSubsidies: 2
+  monthsPerSubsidy: 12
+  ownerSearchMonths: 2
+  familyTalkMonths: 1
+  renovateBase: 2d000000230000001400000005000000
+  reuseBase: 280000001e0000000f00000005000000
+  findUserBase: 280000001e0000000f00000005000000
+  demolishBase: 0f000000190000002800000037000000
+  matchBonus: 30
+  subsidyBonus: 15
+  subsidyBonusForCost: 25
+  inheritancePenalty: 20
+  failTrustPenalty: 5
+  minRate: 5
+  maxRate: 95
+  attractionRenovate: 150
+  attractionReuse: 300
+  attractionFindUser: 120
+  attractionDemolish: 80
+  collapsePenalty: 200
+  securityPenalty: 50
+  stageThresholds: e8030000b80b000070170000
+  goodAchievement: 80
+  goodAttraction: 6000

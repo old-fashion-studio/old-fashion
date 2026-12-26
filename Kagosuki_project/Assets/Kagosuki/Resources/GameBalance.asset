@@ -20,12 +20,12 @@ MonoBehaviour:
   initialUnknownOwner: 2
   unknownOwnerChance: 0.25
   monthsPerNewVacancy: 3
-  monthsPerDamage: 10
+  monthsPerDamage: 12
   hiddenConcernChance: 0.3
-  meterMax: 20
+  meterMax: 28
   damageWeight: 0.5
   startAttraction: 500
-  targetTasks: 25
+  targetTasks: 60
   startSubsidies: 2
   monthsPerSubsidy: 12
   ownerSearchMonths: 2
@@ -38,7 +38,7 @@ MonoBehaviour:
   subsidyBonus: 15
   subsidyBonusForCost: 25
   inheritancePenalty: 20
-  failTrustPenalty: 10
+  failTrustPenalty: 5
   minRate: 5
   maxRate: 95
   attractionRenovate: 150
@@ -47,6 +47,6 @@ MonoBehaviour:
   attractionDemolish: 80
   collapsePenalty: 200
   securityPenalty: 50
-  stageThresholds: e8030000c409000088130000
-  goodAchievement: 70
-  goodAttraction: 2500
+  stageThresholds: e8030000b80b000070170000
+  goodAchievement: 80
+  goodAttraction: 6000

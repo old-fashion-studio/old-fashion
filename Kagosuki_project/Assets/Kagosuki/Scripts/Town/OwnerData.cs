@@ -14,9 +14,17 @@ namespace Kagosuki
         public Concern statedConcern; // 最初に口にする悩み
         public Concern trueConcern;   // 本当の悩み（成功率の判定に使う）
         public bool revealed;         // 本音がわかったか
+        public bool openedUp;         // 相談クイズに正解して、心を開いてくれたか
         public int trust;
         public bool known = true;     // 所有者がわかっているか
         public bool familyAgreed;     // 相続の話し合いが済んだか
+        public bool asbestos;         // 石綿（アスベスト）の心配があるか
+        public bool asbestosSuspect;  // 壁を見て、石綿のうたがいがあるか（石綿がなくても、うたがわしい家がある）
+        public bool asbestosChecked;  // 専門家の調査がすんだか
+        public HouseTrait trait;      // 家の長所
+        public bool[] surveyed = new bool[5]; // 調べた場所（SurveySpot の順）
+        public int surveyMonth = -1, surveyCount; // 最後に調べた月と、その月に調べた数
+        public int quizMonth = -1;    // 最後に相談クイズをした月
         public int portrait;          // 顔の絵の番号（Resources/Art/Characters/owner_N）
 
         /// <summary>プレイヤーが今知っている悩み</summary>
@@ -53,6 +61,7 @@ namespace Kagosuki
             // 70歳以上はおじいさん・おばあさん（0, 1）、それより下は 2, 3 の顔
             int portrait = (age >= 70 ? 0 : 2) + UnityEngine.Random.Range(0, 2);
 
+            bool asbestos = UnityEngine.Random.value < b.asbestosChance;
             return new OwnerData
             {
                 name = Surnames[UnityEngine.Random.Range(0, Surnames.Length)] + "さん",
@@ -65,6 +74,9 @@ namespace Kagosuki
                 revealed = false,
                 trust = UnityEngine.Random.Range(0, 11),
                 known = known,
+                asbestos = asbestos,
+                asbestosSuspect = asbestos || UnityEngine.Random.value < b.asbestosFalseAlarm,
+                trait = (HouseTrait)UnityEngine.Random.Range(0, 4),
             };
         }
     }

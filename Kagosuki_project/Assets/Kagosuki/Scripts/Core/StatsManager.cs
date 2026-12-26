@@ -44,6 +44,26 @@ namespace Kagosuki
             OnChanged?.Invoke();
         }
 
+        public int QuizCorrect { get; private set; }
+        public int QuizTotal { get; private set; }
+        public int QuizStreak { get; private set; }
+
+        /// <summary>クイズの結果を記録する。正解なら、連続数に合わせた魅力度を足して返す</summary>
+        public int RecordQuiz(bool correct, int bonus, int streakMax)
+        {
+            QuizTotal++;
+            if (!correct)
+            {
+                QuizStreak = 0;
+                return 0;
+            }
+            QuizCorrect++;
+            QuizStreak++;
+            int gain = bonus * Mathf.Min(QuizStreak, streakMax);
+            AddAttraction(gain);
+            return gain;
+        }
+
         public void CompleteTask()
         {
             CompletedTasks++;
@@ -52,7 +72,7 @@ namespace Kagosuki
 
         public void AddNewcomers(int n)
         {
-            Newcomers += n;
+            Newcomers = Mathf.Max(0, Newcomers + n);
             OnChanged?.Invoke();
         }
 

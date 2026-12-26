@@ -9,5 +9,11 @@ namespace Kagosuki
         public static int Newcomers;
         public static int VacantCount;
         public static int MonthsPlayed;
+        public static int Exchange;
+        public static int LeftPeople;
+        /// <summary>最後の「住民の声」</summary>
+        public static string Voice = "";
+        /// <summary>◎に足りなかったもの</summary>
+        public static string Missing = "";
     }
 }

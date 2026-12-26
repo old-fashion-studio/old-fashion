@@ -19,7 +19,7 @@ namespace Kagosuki
         public static Toast Create(Transform canvas)
         {
             var rt = UIKit.CreateRect("Toasts", canvas);
-            UIKit.Place(rt, new Vector2(0f, 0f), new Vector2(24f, 24f), new Vector2(1150f, 360f));
+            UIKit.Place(rt, new Vector2(0f, 0f), new Vector2(24f, 116f), new Vector2(1150f, 360f));
             var layout = rt.gameObject.AddComponent<VerticalLayoutGroup>();
             layout.childAlignment = TextAnchor.LowerLeft;
             layout.spacing = 8f;
