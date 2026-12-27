@@ -7,8 +7,8 @@ namespace Kagosuki
 {
     /// <summary>
     /// 薩摩川内市の行事と、住民からの依頼・町の出来事。どれも、選んだことで町の数値が変わる。
-    ///  5月 新茶まつり / 7月 甑島フェア / 8月 川内大綱引の準備 → 9月 本番（綱引きのミニゲーム） / 11月 入来麓めぐり
-    ///  6・12・2月 住民の依頼や、台風などの出来事
+    ///  毎年：8月 川内大綱引の準備 → 9月 本番（綱引きのミニゲーム）
+    ///  2・4年目：5月 新茶まつり、12月 入来麓めぐり / 1・3・5年目：4月 甑島フェア（3年目から）、12月 住民の依頼や出来事
     /// </summary>
     public class Festivals : MonoBehaviour
     {
@@ -21,6 +21,7 @@ namespace Kagosuki
             public Func<bool> need;
             public string needText;
             public bool task = true; // 解決したタスクに数えるか
+            public bool harvest;     // えらんだあとに、新茶の収穫のミニゲームをする
         }
 
         class Story
@@ -37,12 +38,15 @@ namespace Kagosuki
         TownEvents events;
         TugPanel tug;
         TownScenery scenery;
+        PickPanel pick;
         List<Story> stories;
         readonly Queue<Story> deck = new Queue<Story>();
         int ropeScale; // 0=中止 1=小 2=中 3=大
         int ropeShort;
+        /// <summary>これまでに大綱引をひらいた回数</summary>
+        public int Ropes { get; private set; }
 
-        public void Init(TimeManager t, StatsManager s, TownLife l, EventPanel p, EventQueue q, TownEvents ev, TugPanel tp, TownScenery sc)
+        public void Init(TimeManager t, StatsManager s, TownLife l, EventPanel p, EventQueue q, TownEvents ev, TugPanel tp, TownScenery sc, PickPanel pp)
         {
             time = t;
             stats = s;
@@ -52,21 +56,40 @@ namespace Kagosuki
             events = ev;
             tug = tp;
             scenery = sc;
+            pick = pp;
             stories = MakeStories();
             time.OnMonthPassed += HandleMonth;
+        }
+
+        public void Save(SaveData d)
+        {
+            (d.ropeScale, d.ropeShort, d.fair, d.ropes) = (ropeScale, ropeShort, scenery.Fair, Ropes);
+            foreach (var s in deck) d.storyDeck.Add(stories.IndexOf(s));
+        }
+
+        public void Load(SaveData d)
+        {
+            (ropeScale, ropeShort, Ropes) = (d.ropeScale, d.ropeShort, d.ropes);
+            deck.Clear();
+            foreach (int i in d.storyDeck)
+                if (i >= 0 && i < stories.Count) deck.Enqueue(stories[i]);
+            scenery.SetFestival(d.fair > 0, d.fair == 2);
         }
 
         void HandleMonth(int month)
         {
             scenery.SetFestival(false, false);
+            // 行事は1年に3つまで。大綱引のほかは、年ごとに入れかわる
+            if (Goals.Step < Goals.ForExchange) return;
+            int year = month / 12;
             switch (month % 12) // 0 = 4月
             {
-                case 1: queue.Add(() => Open(TeaFestival(), true)); break;
-                case 3: queue.Add(() => Open(KoshikiFair(), true)); break;
+                case 1: if (year % 2 == 1) queue.Add(() => Open(TeaFestival(), true)); break;
+                case 3: events.Notice("来月は、川内大綱引の準備。資金を用意しておこう"); break;
                 case 4: queue.Add(RopePlan); break;
                 case 5: if (ropeScale > 0) queue.Add(RopeDay); break;
-                case 7: queue.Add(() => Open(FumotoWalk(), true)); break;
-                case 2: case 8: case 10: queue.Add(() => Open(NextStory(), false)); break;
+                case 0: if (year > 0 && year % 2 == 0) queue.Add(() => Open(KoshikiFair(), true)); break;
+                case 8: queue.Add(() => Open(year % 2 == 1 ? FumotoWalk() : NextStory(), year % 2 == 1)); break;
             }
         }
 
@@ -85,21 +108,30 @@ namespace Kagosuki
                     label = c.label,
                     note = !ok ? c.needText : !rich ? $"資金が足りない（{c.cost}万円）" : c.cost > 0 ? $"資金 {c.cost}万円" : "資金はいらない",
                     enabled = ok && rich,
-                    onClick = () => Apply(c, picture, festival),
+                    onClick = () =>
+                    {
+                        if (!c.harvest) { Apply(c, picture, festival); return; }
+                        panel.Close();
+                        pick.Show(PickGame.Tea, rank => Apply(c, picture, festival, rank));
+                    },
                 };
             }).ToList(), null);
         }
 
-        void Apply(Choice c, Sprite picture, bool festival)
+        void Apply(Choice c, Sprite picture, bool festival, PickPanel.Rank rank = PickPanel.Rank.Good)
         {
-            life.AddFunds(c.funds - c.cost);
-            life.AddExchange(c.exchange);
-            stats.AddAttraction(c.attraction);
+            // 新茶の収穫：たくさんつめると、効果が大きくなる
+            float rate = rank == PickPanel.Rank.Perfect ? 1.25f : rank == PickPanel.Rank.Good ? 1f : 0.5f;
+            int attraction = Mathf.RoundToInt(c.attraction * rate), exchange = Mathf.RoundToInt(c.exchange * rate), funds = Mathf.RoundToInt(c.funds * rate) - c.cost;
+            string harvest = !c.harvest ? "" : rank == PickPanel.Rank.Perfect ? "新芽をぜんぶつめた！ みんなびっくり。\n" : rank == PickPanel.Rank.Good ? "かごいっぱいに、新芽がつめた！\n" : "つめた新芽は少なめ。でも、いい香りだ。\n";
+            life.AddFunds(funds);
+            life.AddExchange(exchange);
+            stats.AddAttraction(attraction);
             if (c.env.HasValue) life.RaiseEnv(c.env.Value);
             if (c.task) stats.CompleteTask();
             if (festival && c.task) scenery.SetFestival(true, false);
             events.Result(c.task ? "やってみた結果" : "今回は見送った", picture,
-                $"{c.result}\n\n{Changes(c.attraction, c.exchange, c.funds - c.cost, c.env)}", c.task);
+                $"{harvest}{c.result}\n\n{Changes(attraction, exchange, funds, c.env)}", c.task);
         }
 
         static string Changes(int attraction, int exchange, int funds, Env? env)
@@ -124,7 +156,7 @@ namespace Kagosuki
 
         int People => 10 + stats.Newcomers + life.Exchange;
         int Sponsors => life.Level(Env.Work) + events.ProductCount;
-        static readonly (string name, int cost, int people, int sponsors, int attraction, int exchange)[] Ropes =
+        static readonly (string name, int cost, int people, int sponsors, int attraction, int exchange)[] Sizes =
         {
             ("", 0, 0, 0, 0, 0),
             ("町内だけで、小さく開く", 40, 0, 0, 60, 8),
@@ -139,7 +171,7 @@ namespace Kagosuki
             for (int i = 3; i >= 1; i--)
             {
                 int scale = i;
-                var r = Ropes[i];
+                var r = Sizes[i];
                 options.Add(new EventPanel.Option
                 {
                     label = r.name,
@@ -176,7 +208,8 @@ namespace Kagosuki
             float power = Mathf.Clamp01(People / 120f);
             tug.Show(power, win =>
             {
-                var r = Ropes[ropeScale];
+                var r = Sizes[ropeScale];
+                Ropes++;
                 // 人や会社が足りないまま大きく開くと、効果が小さくなる
                 int attraction = Mathf.RoundToInt(r.attraction * (ropeShort == 0 ? 1f : ropeShort == 1 ? 0.6f : 0.3f)) + (win ? 30 : 0);
                 int exchange = r.exchange + (win ? 5 : 2);
@@ -199,12 +232,12 @@ namespace Kagosuki
         Story TeaFestival() => new Story
         {
             title = "5月　新茶の季節", icon = "product_tea",
-            body = "茶畑の緑がいちばんきれいな季節。\n農家さん「せっかくだから、何かやりたいねえ」\n\nどんな行事にする？",
+            body = "茶畑の緑がいちばんきれいな季節。\n農家さん「せっかくだから、何かやりたいねえ」\n\nどんな行事にする？（えらんだら、新茶の収穫がはじまる）",
             choices = new[]
             {
-                new Choice { label = "新茶の飲みくらべ市をひらく", cost = 60, attraction = 100, exchange = 5, funds = 90, need = () => events.HasProduct(ProductId.Tea), needText = "会社で「お茶」を商品にすると選べる",
+                new Choice { label = "新茶の飲みくらべ市をひらく", harvest = true, cost = 60, attraction = 100, exchange = 5, funds = 90, need = () => events.HasProduct(ProductId.Tea), needText = "会社で「お茶」を商品にすると選べる",
                     result = "お茶の香りにさそわれて、町の外からもお客さんが来た。\n売り上げで、使ったお金ももどってきた。" },
-                new Choice { label = "親子で茶つみ体験をする", cost = 30, attraction = 40, exchange = 12,
+                new Choice { label = "親子で茶つみ体験をする", harvest = true, cost = 30, attraction = 40, exchange = 12,
                     result = "移住してきた家族と、農家さんが友だちになった。\nもうけは出ないけれど、町のつながりが強くなった。" },
                 Pass("今年は見送る", "茶畑は静かなまま、季節がすぎた。"),
             },
@@ -212,7 +245,7 @@ namespace Kagosuki
 
         Story KoshikiFair() => new Story
         {
-            title = "7月　甑島（こしきしま）フェア", icon = "koshiki",
+            title = "4月　甑島（こしきしま）フェア", icon = "koshiki",
             body = "薩摩川内市の西の海にうかぶ、甑島。\n断崖の景色と、きびなごなどの海の幸が自慢だ。\n\n島のみりょくを、どう伝える？",
             choices = new[]
             {
@@ -231,7 +264,7 @@ namespace Kagosuki
             int lost = Mathf.Min(70, life.Demolished * 12);
             return new Story
             {
-                title = "11月　入来麓（いりきふもと）めぐり", icon = "fumoto",
+                title = "12月　入来麓（いりきふもと）めぐり", icon = "fumoto",
                 body = "玉石の石垣がつづく、武士の町のなごり「入来麓」。\n古い町並みを、どう生かす？" +
                     (lost > 0 ? $"\n\n<color=#b3472a>これまでに {life.Demolished}軒を解体した。安全になったが、町並みの見どころは少しへった。</color>" : ""),
                 choices = new[]

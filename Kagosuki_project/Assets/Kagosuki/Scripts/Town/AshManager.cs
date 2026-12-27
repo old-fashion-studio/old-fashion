@@ -46,6 +46,12 @@ namespace Kagosuki
             time.OnMonthPassed += HandleMonth;
         }
 
+        public void Restore(int level, int cleanUntil)
+        {
+            Level = level;
+            CleanUntilMonth = cleanUntil;
+        }
+
         public void StartCleaning() => CleanUntilMonth = time.CurrentMonth + balance.ashCleanMonths;
 
         void HandleMonth(int month)
@@ -54,10 +60,12 @@ namespace Kagosuki
             bool summer = Seasons.Of(month) == Season.Summer;
             float r = Random.value;
             float heavy = summer ? balance.ashHeavyChance * 2f : balance.ashHeavyChance;
+            if (!town.QuizOk(month) || month % 12 == 4 || month % 12 == 5) heavy = 0f; // クイズの事件は間をあけ、大綱引とも重ねない
             Level = r < heavy ? 3 : r < heavy + (summer ? 0.45f : 0.3f) ? 2 : 1;
 
             if (Level == 3)
             {
+                town.LastQuizMonth = month;
                 queue.Add(() => quiz.Show("火山灰", "桜島が噴火した！　ドカ灰クイズ", Resources.Load<Sprite>("Art/Icons/sakurajima"),
                     "空が暗くなり、町じゅうに灰がつもりはじめた。\n洗濯物は干せないし、道もまっ白だ！", ok =>
                     {
@@ -65,8 +73,7 @@ namespace Kagosuki
                         else Damage(balance.ashLoss[2], "ドカ灰がつもった。洗濯物も外に干せない……");
                     }));
             }
-            else if (Level == 2) Damage(balance.ashLoss[1], "灰が多い月。洗濯物が外に干せない");
-            else Damage(balance.ashLoss[0], month == 1 ? "桜島の灰がふってきた。洗濯物は部屋の中へ" : null); // 毎月のことなので、お知らせは最初だけ
+            else if (Level == 2 && Goals.Step >= Goals.ForFacility) Damage(balance.ashLoss[1], "灰が多い月。洗濯物が外に干せない");
         }
 
         void Damage(int loss, string message)

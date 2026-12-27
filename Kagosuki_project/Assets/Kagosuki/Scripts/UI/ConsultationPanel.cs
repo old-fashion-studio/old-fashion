@@ -1,77 +1,69 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 
 namespace Kagosuki
 {
     /// <summary>
-    /// 空き家の相談画面。開いている間はゲーム内の時間が止まる。
-    /// 左に家と持ち主の情報、中央に持ち主、右の吹き出しに悩み、下に4つの提案を2行2列で並べる。
-    /// 成功率は出さない。家の傷みと持ち主の悩みを手がかりに、合う提案をプレイヤーが考える（判定は Judge）。
+    /// 空き家の相談画面。家・持ち主・悩みを読んで、合う提案を1つえらぶ。それだけで終わる。
+    /// 合っていれば画面を閉じて、町がどう変わったかを見せる（ChangeShow）。
+    /// 合わなければ、その場で理由がわかり、もう一度えらべる（2回外すと、日を改める）。
+    /// 提案の数は、慣れるにつれて 2 → 3 → 4 とふえる。
     /// </summary>
     public class ConsultationPanel : MonoBehaviour
     {
+        const int MaxMisses = 2;
         static readonly Vector2 TopLeft = new Vector2(0f, 1f);
         static readonly Color Gray = new Color(0.85f, 0.85f, 0.85f);
-        static readonly Color Blue = new Color(0.7f, 0.82f, 1f);
 
         GameBalance balance;
         TimeManager time;
         StatsManager stats;
         TownManager town;
 
-        GameObject root;
         RectTransform window;
         Building current;
-        bool useSubsidy;
+        int misses;
+        readonly HashSet<Proposal> tried = new HashSet<Proposal>();
+        string reply;  // 提案が合わなかったときの、持ち主の返事
 
-        public bool IsOpen => root != null && root.activeSelf;
+        public bool IsOpen => gameObject.activeSelf;
+        public Building Current => current;
 
         public static ConsultationPanel Create(Transform canvas, GameBalance b, TimeManager t, StatsManager s)
         {
             var dim = UIKit.CreateImage(canvas, new Color(0f, 0f, 0f, 0.6f), "ConsultationPanel");
             UIKit.Stretch(dim.rectTransform);
-            var win = UIKit.CreateWindow(dim.transform, new Vector2(1640f, 976f));
-
             var panel = dim.gameObject.AddComponent<ConsultationPanel>();
-            panel.balance = b;
-            panel.time = t;
-            panel.stats = s;
-            panel.root = dim.gameObject;
-            panel.window = win;
+            panel.window = UIKit.CreateWindow(dim.transform, new Vector2(1560f, 860f));
+            (panel.balance, panel.time, panel.stats) = (b, t, s);
             dim.gameObject.SetActive(false);
             return panel;
         }
 
         public void SetTown(TownManager t) => town = t;
 
-        bool typing; // 補助金ボタンで画面を作り直したときは、文字を流し直さない
-        string hint = ""; // 相談クイズの結果のひとこと
-
-        public void Open(Building b, string hintText = "")
+        public void Open(Building b)
         {
             current = b;
-            hint = hintText;
-            useSubsidy = false;
+            misses = 0;
+            tried.Clear();
+            reply = null;
             time.Paused = true;
-            root.SetActive(true);
-            Sound.Play("se_click");
-            typing = true;
-            BuildConsultation();
+            gameObject.SetActive(true);
+            Build(true);
         }
 
         void Close()
         {
             StopAllCoroutines();
-            root.SetActive(false);
+            gameObject.SetActive(false);
             current = null;
             time.Paused = false;
-            town.RecalcMeter();
         }
 
         // ===== 部品 =====
-
-        void Clear() => UIKit.Clear(window);
 
         Text Label(string text, int size, float x, float y, float w, float h, Color? color = null, TextAnchor align = TextAnchor.MiddleLeft)
         {
@@ -88,164 +80,148 @@ namespace Kagosuki
             return b;
         }
 
-        Image Picture(Sprite s, float x, float y, float size, Color? tint = null)
-        {
-            var img = UIKit.CreateImage(window, tint ?? Color.white, "Picture");
-            img.sprite = s;
-            img.preserveAspect = true;
-            UIKit.Place(img.rectTransform, TopLeft, new Vector2(x, -y), new Vector2(size, size));
-            return img;
-        }
+        // ===== 画面 =====
 
-        /// <summary>中央の持ち主。わからないときは「？」を出す</summary>
-        RectTransform Portrait(OwnerData o)
+        void Build(bool typing)
         {
+            UIKit.Clear(window);
+            var o = current.Owner;
+            UIKit.CreateTitle(window, $"空き家の相談　{current.Label}", 42);
+
+            // 左：家と、わかっていること（大事なことだけ）
+            var house = UIKit.CreateImage(window, current.CurrentTint, "House");
+            house.sprite = current.CurrentSprite;
+            house.preserveAspect = true;
+            UIKit.Place(house.rectTransform, TopLeft, new Vector2(60f, -134f), new Vector2(230f, 230f));
+            string state = current.Collapsed ? "<color=#c0392b>倒壊している</color>"
+                : current.Damage >= 2 ? "<color=#c0392b>傷みがひどい。もう直せない</color>" : current.Damage == 1 ? "少し傷んでいる" : "まだ、きれい";
+            if (Survey.TraitFound(o)) state += $"\n<color=#2f7d46>長所：{Survey.TraitLabel(o.trait)}</color>";
+            if (o.asbestosChecked && o.asbestos) state += "\n<color=#c0392b>石綿あり</color>";
+            Label(state, 26, 60f, 364f, 350f, 110f, null, TextAnchor.UpperLeft);
+
+            // 中央：持ち主
             var bg = UIKit.CreateImage(window, Color.white, "PortraitFrame").Skin("frame_bubble");
-            UIKit.Place(bg.rectTransform, TopLeft, new Vector2(630f, -132f), new Vector2(320f, 312f));
+            UIKit.Place(bg.rectTransform, TopLeft, new Vector2(420f, -138f), new Vector2(250f, 250f));
             var face = o.known ? Resources.Load<Sprite>($"Art/Characters/owner_{o.portrait}") : null;
-            if (face == null)
+            if (face != null)
             {
-                var q = UIKit.CreateText(bg.transform, "？", 160, UIKit.Ink, TextAnchor.MiddleCenter);
-                UIKit.Stretch(q.rectTransform);
-                return q.rectTransform;
+                var img = UIKit.CreateImage(bg.transform, Color.white, "Portrait");
+                img.sprite = face;
+                img.preserveAspect = true;
+                UIKit.Stretch(img.rectTransform, 12, 12, 12, 12);
             }
-            var img = UIKit.CreateImage(bg.transform, Color.white, "Portrait");
-            img.sprite = face;
-            img.preserveAspect = true;
-            UIKit.Stretch(img.rectTransform, 12, 12, 12, 12);
-            return img.rectTransform;
-        }
+            else UIKit.Stretch(UIKit.CreateText(bg.transform, "？", 130, UIKit.Ink, TextAnchor.MiddleCenter).rectTransform);
+            Label(o.known ? $"{o.name}\n<size=22>{o.residence}</size>" : "持ち主は不明", 28, 420f, 392f, 250f, 76f, null, TextAnchor.MiddleCenter);
 
-        /// <summary>右の吹き出し</summary>
-        void Bubble(string text)
-        {
-            var bubble = UIKit.CreateImage(window, Color.white, "Bubble").Skin("frame_bubble");
-            UIKit.Place(bubble.rectTransform, TopLeft, new Vector2(970f, -132f), new Vector2(610f, 312f));
-            var t = UIKit.CreateText(bubble.transform, text, 32, UIKit.Ink);
+            // 右：話していること
+            var bubble = UIKit.CreateImage(window, reply != null ? new Color(1f, 0.93f, 0.9f) : Color.white, "Bubble").Skin("frame_bubble");
+            UIKit.Place(bubble.rectTransform, TopLeft, new Vector2(690f, -138f), new Vector2(810f, 326f));
+            string say = !o.known ? "登記がされていなくて、だれの家かわからない。\n\n市役所にたのむと、記録をたどって\n持ち主をさがしてくれる。"
+                : reply ?? $"{Texts.ConcernLine(o.VisibleConcern)}\n\n<color=#b3472a>{(o.revealed ? "本当の悩み" : "悩み")}：{Texts.ConcernLabel(o.VisibleConcern)}</color>";
+            var t = UIKit.CreateText(bubble.transform, say, 32, UIKit.Ink);
             t.supportRichText = true;
-            UIKit.Stretch(t.rectTransform, 30, 20, 30, 20);
+            UIKit.Stretch(t.rectTransform, 34, 20, 30, 20);
             if (typing) t.Type();
+            if (reply != null) StartCoroutine(Shake(bg.rectTransform));
+
+            if (o.known && misses < MaxMisses) BuildChoices(o);
+            else if (!o.known)
+                AddButton($"市役所に、持ち主をさがしてもらう（{balance.ownerSearchMonths}か月）", 34, 330f, 540f, 900f, 110f, () =>
+                {
+                    var b = current;
+                    Close();
+                    town.RequestOwnerSearch(b);
+                }, UIKit.Gold);
+
+            // 本音や石綿がからむようになってから使う、1クリックの調査
+            bool research = o.known && Goals.Step >= Goals.ForResearch && !current.Collapsed && misses < MaxMisses && !o.surveyed[(int)SurveySpot.Room];
+            if (research)
+            {
+                bool rich = town.Funds >= balance.researchCost;
+                var b = AddButton($"くわしく調べる（資金 {balance.researchCost}万円）", 28, 230f, 762f, 540f, 64f, () =>
+                {
+                    town.Research(current);
+                    Build(true);
+                }, new Color(0.7f, 0.82f, 1f));
+                b.interactable = rich;
+            }
+            AddButton(misses < MaxMisses ? "あとにする" : "町にもどる", 28, research ? 790f : 510f, 762f, 540f, 64f, Close, Gray);
         }
 
-        // ===== 相談 =====
-
-        void BuildConsultation()
+        void BuildChoices(OwnerData o)
         {
-            Clear();
-            var o = current.Owner;
-
-            UIKit.CreateTitle(window, $"空き家の相談　{current.Label}", 44);
-
-            string damage = new string('■', current.Damage) + new string('□', 3 - current.Damage);
-            string who = o.known ? $"持ち主：{o.name}\n{o.age}歳・{o.residence}" : "持ち主：不明";
-            string warn = current.Collapsed ? "\n<color=#c0392b>【倒壊している】</color>" : "";
-            if (o.asbestosChecked || current.Collapsed) warn += o.asbestos ? "\n<color=#c0392b>石綿（アスベスト）あり</color>" : "\n石綿（アスベスト）なし";
-            else if (Survey.NeedsExpert(o)) warn += "\n<color=#c0392b>石綿のうたがい（専門家の調査がまだ）</color>";
-            else if (o.known && !o.surveyed[(int)SurveySpot.Wall]) warn += "\n石綿：壁をまだ調べていない";
-            if (Survey.TraitFound(o)) warn += $"\n<color=#2f7d46>長所：{Survey.TraitLabel(o.trait)}</color>";
-            Picture(current.CurrentSprite, 64f, 128f, 172f, current.CurrentTint);
-            Label($"築{o.buildingAge}年\n傷み：{damage}", 28, 256f, 132f, 370f, 150f);
-            Label(who + warn, 28, 64f, 296f, 560f, 160f);
-            Portrait(o);
-
-            if (!o.known)
+            Label(misses == 0 ? "この人と家に、合う提案は？" : "ほかの提案を、えらんでみよう", 28, 60f, 474f, 1440f, 40f, UIKit.Indigo, TextAnchor.MiddleCenter);
+            var list = new List<Proposal>();
+            if (current.Collapsed) list.Add(Proposal.Demolish);
+            else
             {
-                Bubble("持ち主がわからない。\n相続登記がされていないのかもしれない。\n\nまずは市役所で、登記をたどって持ち主をさがそう。");
-                AddButton("市役所へ行く", 34, 400f, 560f, 800f, 100f, () =>
-                {
-                    Close();
-                    town.OpenCityHall();
-                }, Blue);
-                AddButton("今日は帰る", 30, 580f, 860f, 480f, 68f, Close, Gray);
-                return;
+                if (town.Solved >= 2 || Goals.Step > 2) list.Add(Proposal.Renovate);
+                if (town.Solved >= 1) list.Add(Proposal.Reuse);
+                list.Add(Proposal.FindUser);
+                list.Add(Proposal.Demolish);
             }
+            // 相続でもめている家は、まず話し合い。「施設」のかわりに出す
+            bool talk = o.VisibleConcern == Concern.Inheritance && !o.familyAgreed && !current.Collapsed;
 
-            var concern = o.VisibleConcern;
-            Bubble($"{Texts.ConcernLine(concern)}\n\n<size=26>{(o.revealed ? "本当の悩み" : "悩み")}：<color=#b3472a>{Texts.ConcernLabel(concern)}</color></size>");
-
-            // 提案の後押し
-            bool talk = concern == Concern.Inheritance && !o.familyAgreed;
-            var sub = AddButton($"補助金を紹介する：{(useSubsidy ? "する" : "しない")}（残り{stats.Subsidies}）", 28, 64f, 512f, talk ? 745f : 1512f, 62f, () =>
+            const float w = 710f, h = 112f;
+            for (int i = 0; i < list.Count; i++)
             {
-                useSubsidy = !useSubsidy;
-                Sound.Play("se_click");
-                typing = false;
-                BuildConsultation();
-            }, useSubsidy ? new Color(0.75f, 0.9f, 0.7f) : new Color(0.9f, 0.9f, 0.85f));
-            sub.interactable = useSubsidy || stats.Subsidies > 0;
-            if (talk)
-            {
-                AddButton($"先に、家族の話し合いの場をつくる（{balance.familyTalkMonths}か月）", 28, 831f, 512f, 745f, 62f, () =>
+                var p = list[i];
+                float x = list.Count == 1 ? 425f : list.Count == 3 && i == 2 ? 425f : 60f + i % 2 * 730f, y = 520f + i / 2 * 118f;
+                if (talk && p == Proposal.Reuse)
                 {
-                    town.RequestFamilyTalk(current);
-                    Close();
-                }, Blue);
-            }
-
-            // 4つの提案（2行2列）
-            Label($"<color=#b3472a>{hint}</color>　この家と持ち主に、いちばん合う提案は？", 28, 64f, 456f, 1512f, 50f, UIKit.Indigo, TextAnchor.MiddleCenter);
-            int i = 0;
-            foreach (Proposal p in System.Enum.GetValues(typeof(Proposal)))
-            {
-                var proposal = p;
-                bool blocked = !current.Collapsed && Survey.IsWork(p) && Survey.NeedsExpert(o);
-                string note = blocked ? "先に、専門家の石綿の調査が必要" : Survey.Fits(o, p) ? $"「{Survey.TraitLabel(o.trait)}」を生かせそう" : Texts.ProposalNote(p);
-                var btn = AddButton($"{Texts.ProposalLabel(p)}\n<size=22><color={UIKit.NoteHex}>{note}</color></size>", 32,
-                    64f + i % 2 * 767f, 584f + i / 2 * 130f, 745f, 120f,
-                    () => ShowResult(town.Propose(current, proposal, useSubsidy)));
-                UIKit.Decorate(btn,
-                    p == Proposal.Renovate ? BuildingArt.Renovated : p == Proposal.Reuse ? BuildingArt.Facility
+                    var tb = AddButton($"家族の話し合いの場をつくる\n<size=22><color={UIKit.NoteHex}>みんなで決める（{balance.familyTalkMonths}か月）</color></size>", 30, x, y, w, h, () =>
+                    {
+                        var b = current;
+                        Close();
+                        town.RequestFamilyTalk(b);
+                    });
+                    Icon(tb, Resources.Load<Sprite>("Art/Icons/stat_exchange"), UIKit.Pink);
+                    continue;
+                }
+                bool sub = town.NeedsSubsidy(current, p), noSub = sub && stats.Subsidies == 0;
+                string note = noSub ? "補助金の枠がない（市役所で申請できる）" : sub ? $"安全な広場になる　補助金を使う（のこり{stats.Subsidies}）"
+                    : Survey.Fits(o, p) ? $"「{Survey.TraitLabel(o.trait)}」を生かせそう" : Texts.ProposalNote(p);
+                var btn = AddButton($"{Texts.ProposalLabel(p)}\n<size=22><color={UIKit.NoteHex}>{note}</color></size>", 30, x, y, w, h, () => Choose(p));
+                Icon(btn, p == Proposal.Renovate ? BuildingArt.Renovated : p == Proposal.Reuse ? BuildingArt.Facility
                         : p == Proposal.FindUser ? Resources.Load<Sprite>("Art/Icons/stat_newcomer") : BuildingArt.Plaza,
-                    p == Proposal.Renovate ? UIKit.Gold : p == Proposal.Reuse ? UIKit.Crimson : p == Proposal.FindUser ? UIKit.Sky : new Color32(0x24, 0x87, 0x30, 255), 88f);
-                UIKit.Stretch(btn.GetComponentInChildren<Text>().rectTransform, 132, 10, 16, 2);
-                btn.interactable = !blocked && (!current.Collapsed || p == Proposal.Demolish);
-                i++;
+                    p == Proposal.Renovate ? UIKit.Gold : p == Proposal.Reuse ? UIKit.Crimson : p == Proposal.FindUser ? UIKit.Sky : new Color32(0x24, 0x87, 0x30, 255));
+                btn.interactable = !noSub && !tried.Contains(p);
             }
+        }
 
-            if (current.Collapsed)
+        static void Icon(Button b, Sprite s, Color strip)
+        {
+            UIKit.Decorate(b, s, strip, 80f);
+            UIKit.Stretch(b.GetComponentInChildren<Text>().rectTransform, 130, 10, 16, 2);
+        }
+
+        void Choose(Proposal p)
+        {
+            var b = current;
+            string no = town.WhyNot(b, p, out bool stop);
+            if (no == null)
             {
-                AddButton("今日は帰る", 30, 580f, 856f, 480f, 68f, Close, Gray);
+                int m = misses;
+                Close();
+                town.Accept(b, p, m);
                 return;
             }
-            var house = current;
-            AddButton("調査にもどる", 30, 330f, 856f, 480f, 68f, () =>
-            {
-                Close();
-                town.OpenSurvey(house);
-            }, Blue);
-            AddButton("今日は帰る", 30, 830f, 856f, 480f, 68f, Close, Gray);
+            Sound.Play("se_fail");
+            tried.Add(p);
+            misses = stop ? MaxMisses : misses + 1;
+            reply = no;
+            if (misses >= MaxMisses && !stop) reply += "\n" + town.Rethink(b);
+            Build(true);
         }
 
-        void ShowResult(TownManager.ConsultResult r)
-        {
-            Clear();
-            typing = true;
-            var o = current.Owner;
-            bool ok = r.verdict != Verdict.Wrong;
-            Label(r.title ?? (r.verdict == Verdict.Best ? "◎ ぴったりの提案！" : ok ? "○ 悪くない提案" : "× 今は、合わなかった……"), 48, 64f, 48f, 1500f, 70f,
-                ok ? new Color(0.2f, 0.5f, 0.25f) : new Color(0.65f, 0.2f, 0.15f));
-
-            // 家の見た目の変化（左）、持ち主（中央）、返事（右）
-            Picture(current.CurrentSprite, 170f, 124f, 320f, current.CurrentTint);
-            var face = Portrait(o);
-            Bubble(r.line);
-            Label(r.detail, 32, 90f, 470f, 1460f, 360f, null, TextAnchor.MiddleCenter).Type(0.8f);
-            AddButton("町にもどる", 32, 580f, 846f, 480f, 76f, Close);
-
-            Sound.Play(ok ? "se_success" : "se_fail");
-            StartCoroutine(React(face, ok));
-        }
-
-        /// <summary>成功ならうれしそうにはね、失敗なら首をふる</summary>
-        IEnumerator React(RectTransform face, bool happy)
+        /// <summary>首をふる</summary>
+        IEnumerator Shake(RectTransform face)
         {
             var home = face.anchoredPosition;
-            for (float t = 0f; t < 1.2f && face != null; t += Time.unscaledDeltaTime)
+            for (float t = 0f; t < 0.8f && face != null; t += Time.unscaledDeltaTime)
             {
-                float k = 1f - t / 1.2f;
-                face.anchoredPosition = home + (happy
-                    ? new Vector2(0f, Mathf.Abs(Mathf.Sin(t * 10f)) * 26f * k)
-                    : new Vector2(Mathf.Sin(t * 18f) * 14f * k, 0f));
+                face.anchoredPosition = home + new Vector2(Mathf.Sin(t * 18f) * 14f * (1f - t / 0.8f), 0f);
                 yield return null;
             }
             if (face != null) face.anchoredPosition = home;

@@ -13,7 +13,7 @@ namespace Kagosuki
         [Tooltip("ゲーム全体の月数（5年 = 60）")]
         public int totalMonths = 60;
         [Tooltip("ゲーム内の1か月が、現実の何秒か")]
-        public float secondsPerMonth = 12f;
+        public float secondsPerMonth = 15f;
 
         [Header("町")]
         public int gridWidth = 6;
@@ -21,11 +21,11 @@ namespace Kagosuki
         [Tooltip("最初からある空き家の数")]
         public int initialVacant = 6;
         [Tooltip("最初の空き家のうち、所有者不明の数")]
-        public int initialUnknownOwner = 2;
+        public int initialUnknownOwner = 0;
         [Tooltip("新しく空き家になった家が所有者不明になる確率")]
         [Range(0, 1)] public float unknownOwnerChance = 0.25f;
         [Tooltip("何か月ごとに新しい空き家が1軒増えるか")]
-        public int monthsPerNewVacancy = 3;
+        public int monthsPerNewVacancy = 4;
         [Tooltip("空き家の傷みが1段階進むまでの月数")]
         public int monthsPerDamage = 12;
         [Tooltip("口にする悩みと本音が違う確率")]
@@ -38,11 +38,17 @@ namespace Kagosuki
 
         [Header("数値")]
         public int startAttraction = 500;
-        [Tooltip("達成度100%に必要な解決タスク数")]
-        public int targetTasks = 60;
+        [Tooltip("「いまの目標」を1つクリアするごとの魅力度")]
+        public int goalBonus = 100;
+        [Tooltip("提案を1回外してから合ったときの、魅力度の割合")]
+        [Range(0, 1)] public float missRate = 0.6f;
+        [Tooltip("「くわしく調べる」の費用（万円）")]
+        public int researchCost = 5;
+        [Tooltip("クイズの出る事件（ドカ灰・治安）を、次に出すまでの月数")]
+        public int quizGapMonths = 12;
         public int startSubsidies = 2;
         [Tooltip("何か月ごとに補助金の枠が1つ増えるか")]
-        public int monthsPerSubsidy = 12;
+        public int monthsPerSubsidy = 6;
         public int ownerSearchMonths = 2;
         public int familyTalkMonths = 1;
 
@@ -84,8 +90,6 @@ namespace Kagosuki
         public int quizStreakMax = 3;
 
         [Header("空き家の調査")]
-        [Tooltip("1軒につき、1か月に調べられる場所の数（全部で5か所）")]
-        public int surveyPerMonth = 3;
         [Tooltip("専門家にたのむ石綿の調査の費用（万円）と月数")]
         public int asbestosCost = 10;
         public int asbestosMonths = 1;
@@ -96,7 +100,7 @@ namespace Kagosuki
 
         [Header("火山灰")]
         [Tooltip("灰が 少ない・多い・ドカ灰 の月に下がる魅力度")]
-        public int[] ashLoss = { 5, 20, 80 };
+        public int[] ashLoss = { 0, 20, 80 };
         [Tooltip("ドカ灰になる確率。夏は2倍")]
         [Range(0, 0.5f)] public float ashHeavyChance = 0.08f;
         [Tooltip("市役所の「灰のそうじ」が続く月数。その間は被害が半分")]
@@ -115,14 +119,27 @@ namespace Kagosuki
         [Tooltip("はじめの地域交流度（0〜100）")]
         public int startExchange = 20;
         [Tooltip("毎月下がる交流度。つながりは、放っておくとうすれる")]
-        public int exchangeDecay = 2;
+        public int exchangeDecay = 1;
         [Tooltip("交流度がこれ以上なら、移住者は町を出ていかない")]
-        public int settleExchange = 50;
+        public int settleExchange = 40;
         [Tooltip("移住が決まったときの魅力度")]
         public int attractionSettle = 80;
         [Tooltip("交流会と清掃活動の間隔（月）")]
         public int partyMonths = 6;
         public int cleanupMonths = 4;
+
+        [Header("施設の配置（公園・カフェ・直売所・バス停 の順）")]
+        [Tooltip("置くときの費用（万円）")]
+        public int[] facilityCost = { 40, 60, 40, 30 };
+        [Tooltip("置いたときに上がる交流度と魅力度（1回だけ）")]
+        public int[] facilityExchange = { 3, 2, 1, 3 };
+        public int[] facilityAttraction = { 20, 40, 30, 20 };
+        [Tooltip("地区ごとの上乗せ（交流度）。公園・カフェ・直売所・バス停の順に、市街地／入来麓／農村・自然")]
+        public int[] facilityBonusExchange = { 2, 0, 2, 1, 2, 0, 0, 2, 0, 2, 1, 3 };
+        [Tooltip("地区ごとの上乗せ（魅力度）。ならびは上と同じ")]
+        public int[] facilityBonusAttraction = { 0, 10, 0, 20, 0, 0, 10, 0, 0, 0, 0, 0 };
+        [Tooltip("農村・自然に直売所を置いたときの、毎月の収入（万円）")]
+        public int farmMarketIncome = 2;
 
         [Header("市役所・特産品・広報")]
         [Tooltip("補助金を次に申請できるまでの月数")]
@@ -151,7 +168,6 @@ namespace Kagosuki
         [Header("エンディング")]
         public int goodAchievement = 80;
         public int goodAttraction = 6000;
-        public int goodExchange = 50;
 
         public static GameBalance Load()
         {

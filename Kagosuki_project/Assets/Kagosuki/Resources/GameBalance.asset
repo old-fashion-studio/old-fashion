@@ -13,21 +13,20 @@ MonoBehaviour:
   m_Name: GameBalance
   m_EditorClassIdentifier: Assembly-CSharp::Kagosuki.GameBalance
   totalMonths: 60
-  secondsPerMonth: 12
+  secondsPerMonth: 15
   gridWidth: 6
   gridHeight: 4
   initialVacant: 6
-  initialUnknownOwner: 2
+  initialUnknownOwner: 0
   unknownOwnerChance: 0.25
-  monthsPerNewVacancy: 3
+  monthsPerNewVacancy: 4
   monthsPerDamage: 12
   hiddenConcernChance: 0.3
   meterMax: 28
   damageWeight: 0.5
   startAttraction: 500
-  targetTasks: 60
   startSubsidies: 2
-  monthsPerSubsidy: 12
+  monthsPerSubsidy: 6
   ownerSearchMonths: 2
   familyTalkMonths: 1
   renovateBase: 2d000000230000001400000005000000

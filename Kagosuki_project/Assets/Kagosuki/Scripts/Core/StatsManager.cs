@@ -19,7 +19,10 @@ namespace Kagosuki
         public float Meter { get; private set; }
         public int Stage { get; private set; }
 
-        public int Achievement => Mathf.Clamp(Mathf.RoundToInt(100f * CompletedTasks / Mathf.Max(1, balance.targetTasks)), 0, 100);
+        /// <summary>達成度 ＝ クリアした「いまの目標」の割合</summary>
+        public int Achievement => Goals.Percent;
+        /// <summary>画面の数字を出しなおす</summary>
+        public void Touch() => OnChanged?.Invoke();
 
         GameBalance balance;
 
@@ -88,6 +91,19 @@ namespace Kagosuki
             Meter = Mathf.Clamp01(meterValue / balance.meterMax);
             OnChanged?.Invoke();
             if (Meter >= 1f) OnMeterFull?.Invoke();
+        }
+
+        public void Save(SaveData d)
+        {
+            (d.attraction, d.completedTasks, d.subsidies, d.newcomers, d.stage) = (Attraction, CompletedTasks, Subsidies, Newcomers, Stage);
+            (d.quizCorrect, d.quizTotal, d.quizStreak) = (QuizCorrect, QuizTotal, QuizStreak);
+        }
+
+        public void Load(SaveData d)
+        {
+            (Attraction, CompletedTasks, Subsidies, Newcomers, Stage) = (d.attraction, d.completedTasks, d.subsidies, d.newcomers, d.stage);
+            (QuizCorrect, QuizTotal, QuizStreak) = (d.quizCorrect, d.quizTotal, d.quizStreak);
+            OnChanged?.Invoke();
         }
 
         int CalcStage(int attraction)

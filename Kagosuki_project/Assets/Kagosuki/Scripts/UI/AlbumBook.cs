@@ -26,6 +26,7 @@ namespace Kagosuki
 
         Page[] pages;
         Action onFinish;
+        string finishLabel; // 最後のページのボタン
         RectTransform book;
         RectTransform left, right; // 今見えている左右のページ
         Button back;
@@ -33,13 +34,14 @@ namespace Kagosuki
         int index;
         bool turning;
 
-        public static AlbumBook Create(Transform canvas, Page[] pages, Action onFinish)
+        public static AlbumBook Create(Transform canvas, Page[] pages, Action onFinish, string finishLabel)
         {
             var bg = UIKit.CreateImage(canvas, new Color32(0x3A, 0x22, 0x1A, 255), "Album");
             UIKit.Stretch(bg.rectTransform);
             var a = bg.gameObject.AddComponent<AlbumBook>();
             a.pages = pages;
             a.onFinish = onFinish;
+            a.finishLabel = finishLabel;
 
             // 画面のどこをクリックしても、次のページへ
             var click = bg.gameObject.AddComponent<Button>();
@@ -130,7 +132,7 @@ namespace Kagosuki
         void UpdateButtons()
         {
             back.gameObject.SetActive(index > 0);
-            nextLabel.text = index + 1 < pages.Length ? "次へ ▶" : "町へ向かう ▶";
+            nextLabel.text = index + 1 < pages.Length ? "次へ ▶" : finishLabel;
         }
 
         public void Next()

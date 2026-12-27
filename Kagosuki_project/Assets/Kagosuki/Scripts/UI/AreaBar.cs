@@ -18,7 +18,7 @@ namespace Kagosuki
             public Area area;
         }
 
-        static readonly Area[] All = { Area.Town, Area.Fumoto, Area.Farm };
+        static Area[] All => Areas.All;
 
         TownManager town;
         CameraController cam;
@@ -46,15 +46,24 @@ namespace Kagosuki
 
         void Build()
         {
-            foreach (var (label, pos) in town.PlaceNames)
-            {
-                var bg = UIKit.CreateImage(root, new Color(0.05f, 0.13f, 0.27f, 0.85f), "Name");
-                bg.raycastTarget = false;
-                Center(bg.rectTransform, new Vector2(label.Length * 24f + 22f, 34f));
-                var t = UIKit.CreateText(bg.transform, label, 22, UIKit.Pale, TextAnchor.MiddleCenter);
-                UIKit.Stretch(t.rectTransform);
-                names.Add(new Follow { rt = bg.rectTransform, world = pos, text = t });
-            }
+            foreach (var (label, pos) in town.PlaceNames) AddName(label, pos);
+            BuildButtons();
+        }
+
+        /// <summary>地図の上に名前を出す</summary>
+        public void AddName(string label, Vector2 pos)
+        {
+            var bg = UIKit.CreateImage(root, new Color(0.05f, 0.13f, 0.27f, 0.85f), "Name");
+            bg.raycastTarget = false;
+            bg.transform.SetAsFirstSibling(); // 地区のボタンの下に出す
+            Center(bg.rectTransform, new Vector2(label.Length * 24f + 22f, 34f));
+            var t = UIKit.CreateText(bg.transform, label, 22, UIKit.Pale, TextAnchor.MiddleCenter);
+            UIKit.Stretch(t.rectTransform);
+            names.Add(new Follow { rt = bg.rectTransform, world = pos, text = t });
+        }
+
+        void BuildButtons()
+        {
             foreach (var a in All)
             {
                 var area = a;
@@ -93,6 +102,8 @@ namespace Kagosuki
         void LateUpdate()
         {
             bool wide = cam.IsWide;
+            bool use = Goals.Step >= Goals.ForFacility || wide; // 近くだけで足りる間は、出さない
+            if (backs[0].gameObject.activeSelf != use) foreach (var b in backs) b.gameObject.SetActive(use);
             int now = wide ? 0 : 1 + System.Array.IndexOf(All, Areas.At(view.transform.position));
             if (now != shown)
             {
@@ -110,9 +121,9 @@ namespace Kagosuki
             foreach (var s in signs)
             {
                 Move(s, wide, scale);
-                // 右の空き家メータと、右下の説明にかくれないようにする
+                // 左のメニューや、上の目標にかくれないようにする
                 var p = s.rt.anchoredPosition;
-                if (wide) s.rt.anchoredPosition = new Vector2(Mathf.Clamp(p.x, 520f, root.rect.width - 380f), Mathf.Clamp(p.y, 340f, root.rect.height - 210f));
+                if (wide) s.rt.anchoredPosition = new Vector2(Mathf.Clamp(p.x, 520f, root.rect.width - 230f), Mathf.Clamp(p.y, 280f, root.rect.height - 320f));
             }
             foreach (var s in names) Move(s, !wide, scale);
         }

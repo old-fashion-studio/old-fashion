@@ -22,6 +22,8 @@ namespace Kagosuki
         readonly List<GameObject> parks = new List<GameObject>();
         readonly List<GameObject> circles = new List<GameObject>();
         GameObject fair;
+        /// <summary>今月の行事の見た目（0=なし 1=出店 2=大綱引）</summary>
+        public int Fair { get; private set; }
         SpriteRenderer bus;
         float busT;
 
@@ -74,6 +76,7 @@ namespace Kagosuki
         /// <summary>行事の月は、大通りに出店と人だかり。大綱引の月は、道いっぱいの綱も出す</summary>
         public void SetFestival(bool on, bool rope)
         {
+            Fair = on ? rope ? 2 : 1 : 0;
             if (fair != null) Destroy(fair);
             fair = null;
             if (!on || map == null) return;

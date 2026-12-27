@@ -11,7 +11,7 @@ namespace Kagosuki
         public static readonly Color Good = new Color(0.2f, 0.45f, 0.25f, 0.9f);
         public static readonly Color Bad = new Color(0.6f, 0.18f, 0.15f, 0.9f);
 
-        const int MaxItems = 5;
+        const int MaxItems = 2;
         const float Lifetime = 4f;
 
         RectTransform container;

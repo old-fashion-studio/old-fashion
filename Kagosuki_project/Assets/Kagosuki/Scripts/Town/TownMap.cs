@@ -10,6 +10,8 @@ namespace Kagosuki
 
     public static class Areas
     {
+        public static readonly Area[] All = { Area.Town, Area.Fumoto, Area.Farm };
+
         /// <summary>場所から地区を決める。東側の北が入来麓、南が農村・自然</summary>
         public static Area At(Vector2 p) => p.x < 48.5f ? Area.Town : p.y > 23f ? Area.Fumoto : Area.Farm;
 
@@ -118,8 +120,38 @@ namespace Kagosuki
             Layout();
             GroundRenderer = PaintGround(sheet, parent);
             FindLots();
+            ReservePlaces();
             PlaceDecor(parent);
             return true;
+        }
+
+        /// <summary>施設を置ける場所。1つの地区に5か所まで（農村・自然は空き地が少なく4か所）。いつも同じ順になる（セーブデータは番号で覚える）</summary>
+        public readonly List<(Area area, Vector2 pos)> Sites = new List<(Area, Vector2)>();
+        /// <summary>葵・健太・美咲が立っている場所</summary>
+        public readonly List<Vector2> PeoplePlaces = new List<Vector2>();
+
+        static readonly Vector2[] SiteOffsets = { new Vector2(-6f, 4f), new Vector2(7f, 4f), new Vector2(-7f, -5f), new Vector2(6f, -5f), new Vector2(0f, 0f), new Vector2(9f, 0f), new Vector2(-10f, 0f), new Vector2(2f, 8f) };
+        const int SitesPerArea = 5;
+        static readonly Vector2[] PeopleNear = { new Vector2(30.5f, 30f), new Vector2(66f, 15.5f), new Vector2(64f, 34f) };
+
+        /// <summary>木を植える前に、人の立つ場所と、施設を置ける空き地をあけておく</summary>
+        void ReservePlaces()
+        {
+            foreach (var near in PeopleNear)
+            {
+                var p = FreeSpot(near) ?? near;
+                PeoplePlaces.Add(p);
+                Block(p, 0.7f, 0.9f);
+            }
+            foreach (var a in Areas.All)
+            foreach (var o in SiteOffsets)
+            {
+                if (Sites.FindAll(s => s.area == a).Count >= SitesPerArea) break;
+                var p = FreeSpot(Areas.Center(a) + o * (a == Area.Town ? 1.2f : 0.9f), a);
+                if (!p.HasValue) continue;
+                Sites.Add((a, p.Value));
+                Block(p.Value, 1.25f, 1.25f);
+            }
         }
 
         Texture2D groundTex;
@@ -552,7 +584,7 @@ namespace Kagosuki
         }
 
         /// <summary>near に近い、草だけの空き地をさがして予約する。なければ null</summary>
-        public Vector2? FreeSpot(Vector2 near)
+        public Vector2? FreeSpot(Vector2 near, Area? only = null)
         {
             Vector2? best = null;
             float bestD = float.MaxValue;
@@ -561,6 +593,7 @@ namespace Kagosuki
             {
                 var p = new Vector2(x, y);
                 float d = (p - near).sqrMagnitude;
+                if (only.HasValue && Areas.At(p) != only.Value) continue;
                 if (d >= bestD || !AllGrass(x, y, 0.9f) || NearLot(p, 2.2f)) continue;
                 bool used = false;
                 foreach (var u in decorUsed)

@@ -33,7 +33,6 @@ namespace Kagosuki
         public TownMap Map => map;
         public void SetEvents(TownEvents e) => events = e;
         public void SetCamera(CameraController c) => cameraController = c;
-        public void OpenCityHall() => events.OpenCityHall();
         public void FocusOn(Vector2 p) { if (cameraController != null) cameraController.Focus(p); }
 
         public const float Spacing = 1.75f;
@@ -261,6 +260,32 @@ namespace Kagosuki
             RecalcMeter();
         }
 
+        /// <summary>祖母の家：自分の家なので、すぐに決められる</summary>
+        void GrandmaHouse()
+        {
+            Sound.Play("se_click");
+            eventPanel.Show("相続した、祖母の家", BuildingArt.Vacant,
+                "子どもの頃によく過ごした家。いまは、窓が暗い。\n\n名義を祖母から私に変えて（相続登記）、\nリフォームすれば、また住める。",
+                new List<EventPanel.Option>
+                {
+                    new EventPanel.Option
+                    {
+                        label = "登記をして、リフォームする", strip = UIKit.Gold,
+                        onClick = () =>
+                        {
+                            eventPanel.Close();
+                            ChangeLog changes = null;
+                            show.Play("祖母の家に、明かりがともった！", () => $"町に、あたたかい窓が1つもどった。\n{changes.Text()}", grandma.CurrentSprite, BuildingArt.Renovated,
+                                grandma.transform.position, () =>
+                                {
+                                    changes = new ChangeLog(stats, life);
+                                    LightGrandmaHouse();
+                                });
+                        },
+                    },
+                }, null);
+        }
+
         void OnSpotClicked(Spot s)
         {
             if (time.Paused || time.Finished || ZoomInFirst(s.transform.position)) return;
@@ -311,26 +336,24 @@ namespace Kagosuki
             {
                 var season = Seasons.Of(month);
                 if (map != null) map.SetSeason(season);
-                toast.Show(Seasons.Message(season));
             }
 
             // 1. 新しい空き家が増える
             // 空き家が3軒以下になったら、少し早く増やして、することがなくならないようにする
             int interval = stats.VacantCount <= 3 ? Mathf.Max(1, balance.monthsPerNewVacancy - 1) : balance.monthsPerNewVacancy;
-            if (balance.monthsPerNewVacancy > 0 && month % interval == 0)
+            if (Goals.Step >= Goals.ForPlan && balance.monthsPerNewVacancy > 0 && month % interval == 0)
             {
                 var candidates = buildings.Where(b => b.State == BuildingState.Occupied && !b.IsGrandma).ToList();
                 if (candidates.Count > 0)
                 {
                     var b = candidates[Random.Range(0, candidates.Count)];
-                    bool known = Random.value >= balance.unknownOwnerChance;
+                    bool known = Goals.Step < Goals.ForResearch || Random.value >= balance.unknownOwnerChance;
                     b.MakeVacant(OwnerFactory.Create(balance, known), month);
-                    toast.Show(known ? "住民が町を出て、新しい空き家ができた" : "新しい空き家ができた。持ち主がわからない……");
+                    toast.Show("住民が町を出て、新しい空き家ができた");
                 }
             }
 
             // 2. 空き家が傷む → 治安悪化・倒壊
-            bool asked = false; // 治安・石綿のクイズは1か月に1問まで
             foreach (var b in buildings.Where(b => b.State == BuildingState.Vacant && !b.Collapsed))
             {
                 int age = month - b.VacantSinceMonth;
@@ -339,10 +362,10 @@ namespace Kagosuki
                 int dmg = b.AddDamage();
                 if (dmg == 2)
                 {
-                    if (asked) SecurityLoss(b);
+                    if (!QuizOk(month)) SecurityLoss(b);
                     else
                     {
-                        asked = true;
+                        LastQuizMonth = month;
                         var house = b;
                         queue.Add(() => SecurityQuiz(house));
                     }
@@ -395,7 +418,6 @@ namespace Kagosuki
             if (balance.monthsPerSubsidy > 0 && month % balance.monthsPerSubsidy == 0)
             {
                 stats.AddSubsidy(1);
-                toast.Show("市の補助金の枠が1つ増えた");
             }
 
             RecalcMeter();
@@ -471,16 +493,22 @@ namespace Kagosuki
             var vacants = buildings.Where(b => b.State == BuildingState.Vacant).ToList();
             float meter = vacants.Sum(b => 1f + b.Damage * balance.damageWeight);
             stats.SetVacancy(vacants.Count, meter);
+            UpdateMarks();
         }
 
         public void OnBuildingClicked(Building b)
         {
             if (time.Paused || time.Finished) return;
+            if (b.IsGrandma && b.State == BuildingState.Vacant)
+            {
+                GrandmaHouse();
+                return;
+            }
 
             if (b.State != BuildingState.Vacant)
             {
                 toast.Show(b.IsGrandma ? "祖母の家。窓に明かりが灯っている"
-                    : b.NeedsResident ? $"{b.Label}：住む人を待っている家。仕事や暮らしが整うと、移住が決まりやすい"
+                    : b.NeedsResident ? $"{b.Label}：住む人を待っている家"
                     : $"{b.Label}：{Texts.StateLabel(b.State)}");
                 return;
             }
@@ -490,135 +518,153 @@ namespace Kagosuki
                 toast.Show($"{b.WaitingReason}中（あと{left}か月）");
                 return;
             }
+            if (!b.Asking && Goals.Step < Goals.ForPlan)
+            {
+                toast.Show(Goals.Step == 0 ? "まずは、祖母の家から" : "この家の相談は、またあとで。まずはマークの出ている家から");
+                return;
+            }
             Sound.Play("se_click");
-            // 持ち主がわからない家と、倒れた家は、そのまま相談の画面へ。ほかの家は、まず調査の画面へ
-            if (!b.Owner.known || b.Collapsed) panel.Open(b);
-            else survey.Open(b);
+            panel.Open(b);
         }
 
-        // ===== 調査の画面から呼ばれる処理 =====
-
-        SurveyPanel survey;
-        public void SetSurvey(SurveyPanel p) => survey = p;
         public int Funds => life.Funds;
-        public void OpenSurvey(Building b) => survey.Open(b);
-        public void OpenProposal(Building b) => panel.Open(b);
 
-        /// <summary>相談クイズ。正解すると心を開いて、本音を話してくれる。しなくても提案はできる</summary>
-        public void TalkQuiz(Building b)
+        // ===== 相談の順番：マークは、慣れるまで1軒だけに出す =====
+
+        /// <summary>よみがえらせた空き家の数（祖母の家は数えない）</summary>
+        public int Solved => buildings.Count(b => !b.IsGrandma && b.State != BuildingState.Vacant && b.State != BuildingState.Occupied);
+        /// <summary>最後にクイズの事件が起きた月</summary>
+        public int LastQuizMonth { get; set; } = -99;
+        public bool QuizOk(int month) => Goals.Step >= Goals.ForFacility && month - LastQuizMonth >= balance.quizGapMonths;
+
+        public void UpdateMarks()
         {
-            Sound.Play("se_click");
+            int limit = Goals.Step == 0 ? 0 : Goals.Step < Goals.ForResearch ? 1 : Goals.Step < 13 ? 2 : 3;
+            var home = grandma.transform.position;
+            var picks = buildings.Where(b => !b.IsGrandma && b.State == BuildingState.Vacant && !b.IsWaiting)
+                .OrderByDescending(b => b.Collapsed || b.Damage >= 2).ThenByDescending(b => b.Asking)
+                .ThenBy(b => (b.transform.position - home).sqrMagnitude).Take(limit).ToList();
+            foreach (var b in buildings)
+            {
+                bool on = picks.Contains(b);
+                if (on && !b.Asking) Prepare(b);
+                b.SetAsking(on);
+            }
+        }
+
+        /// <summary>はじめの3軒は、遠方 → 思い出 → 費用 の順に、ちがう悩みを1つずつ見せる</summary>
+        void Prepare(Building b)
+        {
+            int n = Solved;
+            if (Goals.Step >= Goals.ForPlan || n >= 3 || b.Damage >= 2) return;
             var o = b.Owner;
-            o.quizMonth = time.CurrentMonth;
-            quiz.Show(QuizBank.CategoryOf(o.VisibleConcern), $"相談クイズ　{b.Label}の空き家",
-                Resources.Load<Sprite>($"Art/Characters/owner_{o.portrait}"),
-                $"{o.name}　{Texts.ConcernLine(o.VisibleConcern)}", ok =>
-                {
-                    if (ok)
-                    {
-                        o.openedUp = true;
-                        o.revealed = true;
-                    }
-                    survey.Open(b, ok ? $"正解！ {o.name}が本音を話してくれた。本当の悩みは「{Texts.ConcernLabel(o.trueConcern)}」。"
-                        : $"{o.name}は少し不安そう……。まだ話していないことがあるかもしれない。");
-                });
+            o.statedConcern = o.trueConcern = n == 0 ? Concern.FarAway : n == 1 ? Concern.Memories : Concern.Cost;
+            if (n == 0 && (o.residence.StartsWith("市内") || o.residence.StartsWith("鹿児島市"))) o.residence = "東京都在住";
+        }
+
+        /// <summary>くわしく調べる：本当の悩み・長所・石綿のうたがいが、1回でぜんぶわかる</summary>
+        public void Research(Building b)
+        {
+            Sound.Play("se_correct");
+            life.AddFunds(-balance.researchCost);
+            var o = b.Owner;
+            for (int i = 0; i < o.surveyed.Length; i++) o.surveyed[i] = true;
+            o.revealed = true;
+            o.asbestosChecked = true;
         }
 
         public void RequestAsbestosCheck(Building b)
         {
             life.AddFunds(-balance.asbestosCost);
             b.StartWaiting(time.CurrentMonth + balance.asbestosMonths, Survey.AsbestosWait);
-            toast.Show($"専門家に、{b.Label}の石綿の調査をたのんだ（{balance.asbestosMonths}か月）");
+            UpdateMarks();
         }
 
-        // ===== 相談パネルから呼ばれる処理 =====
+        // ===== 相談の画面から呼ばれる処理 =====
 
-        public struct ConsultResult
-        {
-            public Verdict verdict;
-            public string title;  // あれば、結果の見出しをこれにする
-            public string line;   // 持ち主の返事（吹き出し）
-            public string detail; // 結果の説明
-        }
+        /// <summary>この提案に、補助金がいるか。いるときは、枠があれば自動で使う</summary>
+        public bool NeedsSubsidy(Building b, Proposal p) =>
+            p == Proposal.Demolish && b.Owner.known && (b.Owner.VisibleConcern == Concern.Cost || b.Owner.asbestosChecked && b.Owner.asbestos);
 
-        public ConsultResult Propose(Building b, Proposal p, bool useSubsidy)
+        /// <summary>提案が合わないときは、その理由を返す。合うときは null。stop なら、今日はもう話せない</summary>
+        public string WhyNot(Building b, Proposal p, out bool stop)
         {
             var o = b.Owner;
-            // 壁を調べずに工事を決めると、直前の確認で石綿のうたがいが見つかって止まる
+            stop = false;
+            // 調べずに工事を決めると、直前の確認で石綿のうたがいが見つかって止まる
             if (!b.Collapsed && Survey.IsWork(p) && o.asbestosSuspect && !o.asbestosChecked)
             {
-                o.surveyed[(int)SurveySpot.Wall] = true;
+                stop = true;
                 RequestAsbestosCheck(b);
-                return new ConsultResult
-                {
-                    verdict = Verdict.Wrong,
-                    title = "工事は、いったんストップ",
-                    line = $"{o.name}\n「えっ、うちの壁に石綿があるかもしれないのかい？」",
-                    detail = $"工事の前の確認で、壁に石綿（アスベスト）のうたがいが見つかった。\n建物をこわしたり直したりする前には、資格のある人の調査が必要だ。\n\n専門家に調査をたのんだ（資金 -{balance.asbestosCost}万円、{balance.asbestosMonths}か月）。\n<color=#b3472a>先に壁を調べておくと、こうした手もどりをふせげる。</color>",
-                };
+                return $"「えっ、うちの壁に石綿があるかもしれないのかい？」\n\n工事の前の確認で、石綿（アスベスト）のうたがいが見つかった。専門家に調査をたのむ（資金 -{balance.asbestosCost}万円、{balance.asbestosMonths}か月）。\n<color=#b3472a>先に「くわしく調べる」と、ふせげる。</color>";
             }
+            var (verdict, reason) = Judge.Evaluate(b, p, stats.Subsidies > 0);
+            if (verdict != Verdict.Wrong) return null;
+            bool hidden = o.VisibleConcern != o.trueConcern;
+            o.revealed = true;
+            return $"「うーん……うちには、合わないな」\n\n{reason}" + (hidden ? $"\n<color=#b3472a>本当の悩み：{Texts.ConcernLabel(o.trueConcern)}</color>" : "");
+        }
 
-            var (verdict, reason) = Judge.Evaluate(b, p, useSubsidy);
+        /// <summary>続けて外したので、日を改める</summary>
+        public string Rethink(Building b)
+        {
+            b.StartWaiting(time.CurrentMonth + balance.rethinkMonths, $"{b.Owner.name}が考え");
+            UpdateMarks();
+            return $"<color=#b3472a>また{balance.rethinkMonths}か月後に、話を聞いてもらおう。</color>";
+        }
 
-            if (verdict == Verdict.Wrong)
+        ChangeShow show;
+        public void SetShow(ChangeShow s) => show = s;
+
+        /// <summary>提案が決まった。家を映して、変わるところを見せる</summary>
+        public void Accept(Building b, Proposal p, int misses)
+        {
+            var o = b.Owner;
+            var before = b.CurrentSprite;
+            bool wasRuin = b.Collapsed;
+            var (verdict, reason) = Judge.Evaluate(b, p, stats.Subsidies > 0);
+            bool best = verdict == Verdict.Best, fits = Survey.Fits(o, p);
+            bool subsidy = stats.Subsidies > 0 && p == Proposal.Demolish && (o.trueConcern == Concern.Cost || o.asbestos);
+            var after = p switch
             {
-                bool hidden = o.VisibleConcern != o.trueConcern;
-                o.revealed = true;
-                b.StartWaiting(time.CurrentMonth + balance.rethinkMonths, $"{o.name}が考え");
-                string fail = reason + $"\n\n次に話を聞いてもらえるのは、{balance.rethinkMonths}か月後。";
-                if (hidden) fail += $"\n帰りぎわに本音がわかった：<color=#b3472a>{Texts.ConcernLabel(o.trueConcern)}</color>";
-                return new ConsultResult
+                Proposal.Renovate => BuildingArt.Renovated,
+                Proposal.Reuse => BuildingArt.Facility,
+                Proposal.FindUser => b.HouseSprite,
+                _ => BuildingArt.Plaza,
+            };
+            ChangeLog changes = null;
+            show.Play((best ? "◎ ぴったり！　" : "○ ") + Texts.ProposalSuccess(p), () =>
+                    $"{reason}\n{changes.Text()}" + (fits ? $"　<color=#2f7d46>（長所「{Survey.TraitLabel(o.trait)}」を生かせた）</color>" : ""),
+                before, after, b.transform.position, () =>
                 {
-                    verdict = verdict,
-                    line = $"{o.name}\n「うーん……それは、うちには合わないな」" + (hidden ? $"\n\n{Texts.ConcernLine(o.trueConcern)}" : ""),
-                    detail = fail,
-                };
-            }
-
-            if (p == Proposal.Demolish && !b.Collapsed) life.Demolished++;
-            if (useSubsidy) stats.AddSubsidy(-1); // 断られたときは、枠はへらない
-            b.SetState(p switch
-            {
-                Proposal.Renovate => BuildingState.Renovated,
-                Proposal.Reuse => BuildingState.Facility,
-                Proposal.FindUser => BuildingState.Matched,
-                _ => BuildingState.Plaza,
-            });
-            bool best = verdict == Verdict.Best;
-            int gain = Mathf.RoundToInt(balance.AttractionGain(p) * (best ? 1f : balance.goodProposalRate));
-            bool fits = Survey.Fits(o, p);
-            if (fits) gain += balance.traitBonus;
-            int newcomers = p switch
-            {
-                Proposal.Reuse => 1,
-                _ => 0,
-            };
-            stats.CompleteTask();
-            stats.AddNewcomers(newcomers);
-            stats.AddAttraction(gain);
-            RecalcMeter();
-
-            string msg = $"{Texts.ProposalSuccess(p)}\n{reason}\n\n<color=#2f7d46>魅力度 +{gain}" + (newcomers > 0 ? $"／移住者 +{newcomers}人" : "") + "</color>";
-            if (fits) msg += $"\n<color=#2f7d46>調査で見つけた「{Survey.TraitLabel(o.trait)}」を生かせた！（魅力度 +{balance.traitBonus} をふくむ）</color>";
-            if (p == Proposal.Renovate || p == Proposal.FindUser)
-                msg += "\n\nあとは住む人だ。<color=#b3472a>移住したい人が相談に来たら、その人に合う暮らしを案内しよう。</color>\n<size=26>（薩摩川内市には、空き家を移住者向けの賃貸住宅に直す費用を助ける制度もある）</size>";
-            return new ConsultResult
-            {
-                verdict = verdict,
-                line = $"{o.name}\n" + (best ? "「それだよ！ そういう話を待っていたんだ。ありがとう」" : "「うん、それも悪くないね。お願いしてみようか」"),
-                detail = msg,
-            };
+                    changes = new ChangeLog(stats, life);
+                    if (p == Proposal.Demolish && !wasRuin) life.Demolished++;
+                    if (subsidy) stats.AddSubsidy(-1);
+                    b.SetState(p switch
+                    {
+                        Proposal.Renovate => BuildingState.Renovated,
+                        Proposal.Reuse => BuildingState.Facility,
+                        Proposal.FindUser => BuildingState.Matched,
+                        _ => BuildingState.Plaza,
+                    });
+                    float gain = balance.AttractionGain(p) * (best ? 1f : balance.goodProposalRate) * (misses > 0 ? balance.missRate : 1f);
+                    stats.CompleteTask();
+                    stats.AddAttraction(Mathf.RoundToInt(gain) + (fits ? balance.traitBonus : 0));
+                    RecalcMeter();
+                });
         }
 
         public void RequestOwnerSearch(Building b)
         {
             b.StartWaiting(time.CurrentMonth + balance.ownerSearchMonths, "市役所で所有者さがし（相続登記の確認）");
+            UpdateMarks();
             toast.Show($"市役所に所有者さがしを依頼した（{balance.ownerSearchMonths}か月）");
         }
 
         public void RequestFamilyTalk(Building b)
         {
             b.StartWaiting(time.CurrentMonth + balance.familyTalkMonths, FamilyTalk);
+            UpdateMarks();
             toast.Show($"{b.Owner.name}の家族が話し合う場をつくった（{balance.familyTalkMonths}か月）");
         }
     }

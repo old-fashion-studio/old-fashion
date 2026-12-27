@@ -29,11 +29,21 @@ namespace Kagosuki
         /// <summary>再生は終わったが、住む人がまだ決まっていない</summary>
         public bool NeedsResident => !IsGrandma && !Inhabited && (State == BuildingState.Renovated || State == BuildingState.Matched);
 
+        /// <summary>いま相談を待っている家か。マークは、この家にだけ出す</summary>
+        public bool Asking { get; private set; }
+        public void SetAsking(bool on)
+        {
+            if (Asking == on) return;
+            Asking = on;
+            Refresh();
+        }
+
         public void SetInhabited(bool on)
         {
             Inhabited = on;
             Refresh();
         }
+        public Sprite HouseSprite => houseSprite;
         public Sprite CurrentSprite => body.sprite;
         public Color CurrentTint => body.color;
 
@@ -58,8 +68,8 @@ namespace Kagosuki
 
             var m = new GameObject("TaskMarker");
             m.transform.SetParent(transform, false);
-            m.transform.localPosition = new Vector3(0f, 0.85f, 0f);
-            markerBaseY = 0.85f;
+            m.transform.localPosition = new Vector3(0f, 0.62f, 0f);
+            markerBaseY = 0.62f; // 高すぎると、うしろの家のマークに見える
             marker = m.AddComponent<SpriteRenderer>();
             var markerArt = Resources.Load<Sprite>("Art/Icons/task_marker");
             // 吹き出しの絵（32px = 0.5マス）があればそれを、なければ仮の丸を使う
@@ -154,6 +164,28 @@ namespace Kagosuki
             foreach (var p in puffs) Destroy(p.gameObject);
         }
 
+        public BuildingSave Save() => new BuildingSave
+        {
+            state = State, house = houseSprite != null ? houseSprite.name : "", hasOwner = Owner != null, owner = Owner,
+            damage = Damage, collapsed = Collapsed, vacantSince = VacantSinceMonth, inhabited = Inhabited,
+            waitUntil = WaitUntilMonth, waitReason = WaitingReason,
+        };
+
+        public void Load(BuildingSave s)
+        {
+            State = s.state;
+            var art = BuildingArt.Load(s.house);
+            if (art != null) houseSprite = art;
+            Owner = s.hasOwner ? s.owner : null;
+            Damage = s.damage;
+            Collapsed = s.collapsed;
+            VacantSinceMonth = s.vacantSince;
+            Inhabited = s.inhabited;
+            WaitUntilMonth = s.waitUntil;
+            WaitingReason = s.waitReason;
+            Refresh();
+        }
+
         public void StartWaiting(int untilMonth, string reason)
         {
             WaitUntilMonth = untilMonth;
@@ -187,15 +219,9 @@ namespace Kagosuki
             // 住む人が決まるまでは、明かりはともらない
             glow.enabled = Inhabited || State == BuildingState.Facility || State == BuildingState.Plaza;
 
-            bool showMarker = State == BuildingState.Vacant;
+            bool showMarker = State == BuildingState.Vacant && !IsWaiting && (Asking || IsGrandma);
             marker.enabled = showMarker;
-            if (showMarker)
-            {
-                if (IsWaiting) marker.color = new Color(0.6f, 0.6f, 0.6f);
-                else if (Collapsed || Damage >= 2) marker.color = new Color(1f, 0.35f, 0.3f);
-                else if (Owner != null && !Owner.known) marker.color = new Color(0.55f, 0.7f, 1f);
-                else marker.color = new Color(1f, 0.85f, 0.2f);
-            }
+            if (showMarker) marker.color = Collapsed || Damage >= 2 ? new Color(1f, 0.35f, 0.3f) : new Color(1f, 0.85f, 0.2f); // 赤は、いそぎ
         }
 
         Sprite StateSprite() => State switch

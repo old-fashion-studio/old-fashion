@@ -3,23 +3,24 @@ using UnityEngine.UI;
 
 namespace Kagosuki
 {
-    /// <summary>上部の数値（絵・名前・値・説明つき）、左のメニュー、右側の空き家メータ</summary>
+    /// <summary>
+    /// 上部の数値、左のメニュー、「はやく」と「？」。
+    /// 数値は、はじめは4つだけ。移住者と交流度は、必要になったときに出てくる。
+    /// </summary>
     public class HUD : MonoBehaviour
     {
         GameBalance balance;
         TimeManager time;
         StatsManager stats;
-        AshManager ash;
         TownEvents events;
 
-        StatCell date, vacant, attraction, achievement, newcomer, exchange, funds, subsidy, ashCell, stage;
+        StatCell date, vacant, attraction, newcomer, exchange, funds;
         TownLife life;
         int lastExchange, lastFunds;
-        Text pausedText, snsLabel, soundLabel;
-        Image soundIcon;
-        RectTransform meterFill;
-        Image meterFillImage;
-        int lastVacant = -1, lastAttraction, lastAchievement, lastNewcomers, lastSubsidies;
+        Text snsLabel, soundLabel, speedLabel;
+        Image soundIcon, speedBack;
+        int lastVacant = -1, lastAttraction, lastNewcomers;
+        bool warned; // 空き家メータの注意を、もう出したか
         Season shownSeason = (Season)(-1);
 
         public static HUD Create(Transform canvas, GameBalance balance, TimeManager time, StatsManager stats)
@@ -35,8 +36,6 @@ namespace Kagosuki
             return hud;
         }
 
-        public void SetAsh(AshManager a) => ash = a;
-
         public void SetLife(TownLife l)
         {
             life = l;
@@ -46,8 +45,12 @@ namespace Kagosuki
             RefreshLife();
         }
 
+        /// <summary>つづきから始めるとき、増えた・減ったの表示を出さずに数字だけ入れかえる</summary>
+        public bool Silent { get; set; }
+
         void RefreshLife()
         {
+            if (Silent) (lastExchange, lastFunds) = (life.Exchange, life.Funds);
             exchange.SetValue(life.Exchange.ToString());
             exchange.SetGauge(life.Exchange / 100f);
             funds.SetValue($"{life.Funds}万円");
@@ -57,27 +60,88 @@ namespace Kagosuki
             lastFunds = life.Funds;
         }
 
-        /// <summary>左のメニュー（タスク一覧・特産品・広報・音）と、右上の「？」を作る</summary>
-        public void SetEvents(TownEvents e)
+        /// <summary>左のメニュー（町づくり・施設・特産品・広報・セーブ・音）と、右上の「はやく」「？」を作る</summary>
+        public void SetEvents(TownEvents e, FacilityPlacer placer, GameSaver saver, EventQueue queue)
         {
             events = e;
             var menu = (RectTransform)transform;
-            MenuButton(menu, 0, "タスク一覧", "stat_achievement", () => { if (CanOpen) events.OpenTaskList(); });
-            MenuButton(menu, 1, "町づくり", "menu_town", () => { if (CanOpen) events.OpenTownPlan(); });
-            MenuButton(menu, 2, "特産品", "menu_product", () => { if (CanOpen) events.OpenProducts(); });
-            snsLabel = MenuButton(menu, 3, "広報", "menu_sns", () => { if (CanOpen) events.OpenSns(); });
-            soundLabel = MenuButton(menu, 4, "音 ON", "menu_sound_on", () =>
+            void Item(string id, int index, string label, string icon, System.Action go, System.Func<bool> open)
+            {
+                actions[id] = () => { if (CanOpen) go(); };
+                menuRects[id] = Add(MenuButton(menu, index, label, icon, actions[id]), open);
+            }
+            Item("plan", 1, "町づくり", "menu_town", events.OpenTownPlan, () => Goals.Step >= Goals.ForPlan);
+            Item("facility", 2, "施設配置", "menu_facility", placer.OpenMenu, () => Goals.Step >= Goals.ForFacility);
+            Item("product", 3, "特産品", "menu_product", events.OpenCompany, () => events.ProductsOpen);
+            Item("sns", 4, "広報", "menu_sns", events.OpenSns, () => events.SnsOpen);
+            snsLabel = menuRects["sns"].Find("Label").GetComponent<Text>();
+            // 出来事が順番を待っている間は、保存しない（保存すると、その出来事が消えてしまうため）
+            Add(MenuButton(menu, 5, "セーブ", "menu_save", () => { if (CanOpen && queue.Empty) saver.OpenDialog(); }));
+            soundLabel = MenuButton(menu, 6, "音 ON", "menu_sound_on", () =>
             {
                 Sound.ToggleMute();
                 ShowSound();
             });
+            Add(soundLabel);
             soundIcon = soundLabel.transform.parent.Find("Icon").GetComponent<Image>();
             ShowSound();
 
-            var help = UIKit.CreateButton(menu, "？", 40, () => { if (CanOpen) events.OpenHelp(); });
+            // 時間を3倍で進める。することがない間を、待たなくてよいように
+            var speed = UIKit.CreateButton(menu, "", 28, () =>
+            {
+                Sound.Play("se_click");
+                time.Speed = time.Speed > 1f ? 1f : 3f;
+            });
+            UIKit.Place((RectTransform)speed.transform, new Vector2(1f, 1f), new Vector2(-98f, -18f), new Vector2(190f, 70f));
+            speedLabel = speed.GetComponentInChildren<Text>();
+            speedBack = speed.GetComponent<Image>();
+
+            var help = UIKit.CreateButton(menu, "？", 40, () => { if (CanOpen) OpenBook(); });
             UIKit.Place((RectTransform)help.transform, new Vector2(1f, 1f), new Vector2(-16f, -18f), new Vector2(70f, 70f));
             help.GetComponentInChildren<Text>().horizontalOverflow = HorizontalWrapMode.Overflow;
         }
+
+        /// <summary>遊びかたの本。読みたいときだけ開く</summary>
+        void OpenBook()
+        {
+            Sound.Play("se_page");
+            time.Paused = true;
+            AlbumBook book = null;
+            book = AlbumBook.Create(transform.parent, Goals.Book(balance), () =>
+            {
+                Destroy(book.gameObject);
+                time.Paused = false;
+            }, "町にもどる");
+        }
+
+        readonly System.Collections.Generic.Dictionary<string, RectTransform> menuRects = new System.Collections.Generic.Dictionary<string, RectTransform>();
+        readonly System.Collections.Generic.Dictionary<string, System.Action> actions = new System.Collections.Generic.Dictionary<string, System.Action>();
+        /// <summary>メニューのボタンを押したのと同じことをする（目標のカードから使う）</summary>
+        public void Press(string id) => actions[id]();
+
+        // はじめは、使えるボタンだけを出す。目標が進むと、1つずつふえる
+        readonly System.Collections.Generic.List<(RectTransform rect, System.Func<bool> open)> menuItems = new System.Collections.Generic.List<(RectTransform, System.Func<bool>)>();
+
+        RectTransform Add(Text label, System.Func<bool> open = null)
+        {
+            var rect = (RectTransform)label.transform.parent;
+            menuItems.Add((rect, open));
+            return rect;
+        }
+
+        void UpdateMenu()
+        {
+            int row = 0;
+            foreach (var (rect, open) in menuItems)
+            {
+                bool on = open == null || open();
+                if (rect.gameObject.activeSelf != on) rect.gameObject.SetActive(on);
+                if (on) rect.anchoredPosition = new Vector2(20f, -146f - 76f * row++);
+            }
+        }
+
+        /// <summary>メニューのボタンの場所（目標の矢印用）</summary>
+        public RectTransform MenuRect(string id) => menuRects[id];
 
         bool CanOpen => !time.Paused && !time.Finished;
 
@@ -99,8 +163,8 @@ namespace Kagosuki
         static Text MenuButton(RectTransform parent, int index, string label, string icon, System.Action onClick)
         {
             var b = UIKit.CreateButton(parent, label, 30, () => { Sound.Play("se_click"); onClick(); });
-            UIKit.Place((RectTransform)b.transform, new Vector2(0f, 1f), new Vector2(20f, -146f - index * 86f), new Vector2(262f, 78f));
-            Side(b.transform, new Vector2(0f, 0.5f), new Vector2(8f, 0f), 62f);
+            UIKit.Place((RectTransform)b.transform, new Vector2(0f, 1f), new Vector2(20f, -146f - index * 76f), new Vector2(262f, 70f));
+            Side(b.transform, new Vector2(0f, 0.5f), new Vector2(8f, 0f), 54f);
             var text = b.GetComponentInChildren<Text>();
             UIKit.Stretch(text.rectTransform, 96, 6, 8, 2);
             var ic = UIKit.CreateImage(b.transform, Color.white, "Icon");
@@ -141,7 +205,7 @@ namespace Kagosuki
             UIKit.Place(mountain.rectTransform, new Vector2(1f, 0f), new Vector2(-4f, 4f), new Vector2(330f, 96f));
 
             var row = UIKit.CreateRect("Row", bar.transform);
-            UIKit.Stretch(row, 14, 6, 92, 6);
+            UIKit.Stretch(row, 24, 6, 300, 6);
             var layout = row.gameObject.AddComponent<HorizontalLayoutGroup>();
             layout.spacing = 4f;
             layout.childAlignment = TextAnchor.MiddleLeft;
@@ -151,63 +215,20 @@ namespace Kagosuki
             layout.childForceExpandHeight = false;
 
             var gold = new Color(1f, 0.82f, 0.4f);
-            // 「時間｜人｜お金｜町の状態」の4組に分け、切子もようで区切る
-            date = StatCell.Create(row, 196, "season_spring", "いま", () =>
+            date = StatCell.Create(row, 216, "season_spring", "いま", () =>
                 $"<color=#ffd98a>いまの年と季節</color>\n5年目の冬が終わると、エンディング。\n残り {Mathf.Max(0, balance.totalMonths - time.CurrentMonth)}か月", gold);
             Divider(row);
-            vacant = StatCell.Create(row, 136, "stat_vacant", "空き家", () =>
-                "<color=#ffd98a>いま空き家になっている家の数</color>\n傷んだ家ほど、右の空き家メータが上がる。\nマークをクリックして、相談に乗ろう。");
-            newcomer = StatCell.Create(row, 136, "stat_newcomer", "移住者", () =>
+            attraction = StatCell.Create(row, 250, "stat_attraction", $"魅力度（目標 {balance.goodAttraction}）", () =>
+                $"<color=#ffd98a>町がどれだけ魅力的か（いちばん大事な数字）</color>\n5年で {balance.goodAttraction} をめざそう。\n上がる：空き家の再生・町づくり・行事\n下がる：空き家の倒壊・火山灰", new Color(1f, 0.55f, 0.6f));
+            vacant = StatCell.Create(row, 190, "stat_vacant", "空き家", () =>
+                "<color=#ffd98a>いま空き家になっている家の数</color>\n下の線は「空き家メータ」。家が傷むほどのびて、\nいっぱいになると、そこで終わり。", new Color(0.9f, 0.35f, 0.25f));
+            funds = StatCell.Create(row, 210, "stat_funds", "資金", () =>
+                $"<color=#ffd98a>町づくりや行事に使う、町のお金</color>\n毎月 +{(life != null ? life.MonthlyIncome : 0)}万円\n施設・仕事・移住者がふえると、\n毎月の収入もふえる。");
+            newcomer = StatCell.Create(row, 160, "stat_newcomer", "移住者", () =>
                 "<color=#ffd98a>町に引っこしてきた人の数</color>\n家を直すだけでは増えない。暮らしの環境が必要。\n" +
                 (life != null ? $"仕事{life.Stars(Env.Work)}　買い物{life.Stars(Env.Shopping)}\n子育て{life.Stars(Env.Childcare)}　交通と医療{life.Stars(Env.Transport)}" : ""));
-            exchange = StatCell.Create(row, 142, "stat_exchange", "交流度", () =>
+            exchange = StatCell.Create(row, 170, "stat_exchange", "交流度", () =>
                 $"<color=#ffd98a>住民と移住者の、つながりの強さ</color>\n上がる：交流会・そうじ・地域の行事\n{balance.settleExchange}より低いと、年の終わりに移住者が\n町を出ていくことがある。", new Color(1f, 0.75f, 0.45f));
-            Divider(row);
-            funds = StatCell.Create(row, 186, "stat_funds", "資金", () =>
-                $"<color=#ffd98a>行事や町づくりに使う、町のお金</color>\n毎月 +{(life != null ? life.MonthlyIncome : 0)}万円\n再生した施設・仕事・移住者がふえると、\n毎月の収入もふえる。");
-            subsidy = StatCell.Create(row, 136, "stat_subsidy", "補助金", () =>
-                "<color=#ffd98a>持ち主に紹介できる補助金の枠</color>\n費用の心配や、石綿のある家の解体に必要。\n市役所で申請すると増える。");
-            Divider(row);
-            attraction = StatCell.Create(row, 162, "stat_attraction", "魅力度", () =>
-                "<color=#ffd98a>町にどれだけ行きたいと思われるか</color>\n上がる：空き家の再生・特産品・SNS・クイズ\n下がる：火山灰・治安の悪化・倒壊\n" +
-                (stats.Stage < balance.stageThresholds.Length ? $"次の段階まで あと {balance.stageThresholds[stats.Stage] - stats.Attraction}" : "町はいちばん上の段階！"),
-                new Color(1f, 0.55f, 0.6f));
-            achievement = StatCell.Create(row, 142, "stat_achievement", "達成度", () =>
-                $"<color=#ffd98a>解決したタスクの割合</color>\nいま {stats.CompletedTasks}件（{balance.targetTasks}件で100%）\n◎エンドには、達成度{balance.goodAchievement}%と\n魅力度{balance.goodAttraction}、交流度{balance.goodExchange}が必要。",
-                new Color(0.55f, 0.9f, 0.5f));
-            ashCell = StatCell.Create(row, 152, "stat_ash", "火山灰", () =>
-                $"<color=#ffd98a>今月ふった桜島の灰の量</color>\nふると洗濯物が干せず、魅力度が下がる。\n" +
-                (ash != null && ash.Cleaning ? $"灰のそうじ中：被害が半分（あと{ash.CleanUntilMonth - time.CurrentMonth}か月）" : "市役所で、灰のそうじを頼める。"));
-            stage = StatCell.Create(row, 304, "stat_stage", "町のようす", () =>
-                "<color=#ffd98a>町の段階（ぜんぶで4段階）</color>\nさびれた町 → 人が戻りはじめた町\n→ にぎわう町 → 活気ある町\n魅力度が上がると、次の段階へ進む。");
-
-            // ---- 右の空き家メータ ----
-            var meterPanel = UIKit.CreateImage(root, Color.white, "MeterPanel").Skin("frame_dark");
-            UIKit.Place(meterPanel.rectTransform, new Vector2(1f, 0.5f), new Vector2(-20f, 38f), new Vector2(136f, 596f));
-            var meterLabel = UIKit.CreateText(meterPanel.transform, "空き家\nメータ", 28, UIKit.Pale, TextAnchor.MiddleCenter, "MeterLabel");
-            UIKit.Place(meterLabel.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -14f), new Vector2(130f, 84f));
-            Side(meterPanel.transform, new Vector2(0f, 0f), new Vector2(12f, 14f), 476f);
-            Side(meterPanel.transform, new Vector2(1f, 0f), new Vector2(-12f, 14f), 476f);
-            var meterBg = UIKit.CreateImage(meterPanel.transform, new Color(0f, 0f, 0f, 0.45f), "MeterBg");
-            UIKit.Place(meterBg.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 14f), new Vector2(52f, 476f));
-            meterFillImage = UIKit.CreateImage(meterBg.transform, Color.green, "MeterFill");
-            meterFill = meterFillImage.rectTransform;
-            meterFill.anchorMin = Vector2.zero;
-            meterFill.anchorMax = new Vector2(1f, 0f);
-
-            // ---- 相談中の表示 ----
-            pausedText = UIKit.CreateText(root, "イベント中：時間は止まっています", 30, Color.white, TextAnchor.MiddleCenter, "Paused").WithOutline(UIKit.Ink, 3f);
-            UIKit.Place(pausedText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -132f), new Vector2(700f, 50f));
-
-            // ---- マークの色の説明 ----
-            var legendBg = UIKit.CreateImage(root, Color.white, "LegendBg").Skin("frame_dark");
-            legendBg.raycastTarget = false;
-            UIKit.Place(legendBg.rectTransform, new Vector2(1f, 0f), new Vector2(-20f, 20f), new Vector2(384f, 246f));
-            var legend = UIKit.CreateText(legendBg.transform,
-                "マークの色\n<color=#FDD66D>●</color> 相談できる\n<color=#7AB4F1>●</color> 持ち主がわからない\n<color=#F98C91>●</color> 傷みがひどい\n<color=#A1AAB3>●</color> 返事・手続き待ち",
-                26, UIKit.Pale, TextAnchor.MiddleLeft, "Legend");
-            UIKit.Stretch(legend.rectTransform, 54, 14, 10, 10);
-            Side(legendBg.transform, new Vector2(0f, 0.5f), new Vector2(12f, 0f), 220f);
         }
 
         void Update()
@@ -221,43 +242,40 @@ namespace Kagosuki
             }
             date.SetValue($"{time.CurrentMonth / 12 + 1}年目 {Seasons.Name(season)}");
             date.SetGauge((time.CurrentMonth % 3 + time.MonthProgress) / 3f);
-            if (ash != null) ashCell.SetValue(AshManager.LevelName(ash.Level));
-            pausedText.gameObject.SetActive(time.Paused);
-            if (events != null) snsLabel.text = events.SnsReady ? "広報 <color=#B70C2E>●</color>" : "広報";
+            newcomer.gameObject.SetActive(Goals.Step >= Goals.ForMigrants);
+            exchange.gameObject.SetActive(Goals.Step >= Goals.ForExchange);
+            if (events == null) return;
+            bool fast = time.Speed > 1f;
+            speedLabel.text = fast ? "▶▶ 3倍" : "▶ はやく";
+            speedBack.color = fast ? UIKit.Gold : UIKit.ButtonColor;
+            UpdateMenu();
+            snsLabel.text = events.SnsReady ? "広報 <color=#B70C2E>●</color>" : "広報";
         }
 
         public void Refresh()
         {
             vacant.SetValue($"{stats.VacantCount}軒");
             attraction.SetValue(stats.Attraction.ToString());
-            achievement.SetValue($"{stats.Achievement}%");
             newcomer.SetValue($"{stats.Newcomers}人");
-            subsidy.SetValue($"{stats.Subsidies}枠");
-            stage.SetValue(Texts.StageName(stats.Stage));
+            attraction.SetGauge((float)stats.Attraction / balance.goodAttraction);
+            vacant.SetGauge(stats.Meter);
+            if (stats.Meter >= 0.7f && !warned && events != null && !Silent)
+            {
+                warned = true;
+                events.Warn("空き家メータが、いっぱいに近づいている！ 赤いマークの家から、いそいで相談しよう");
+            }
+            if (stats.Meter < 0.5f) warned = false;
 
-            var th = balance.stageThresholds;
-            float from = stats.Stage == 0 ? 0f : th[stats.Stage - 1];
-            attraction.SetGauge(stats.Stage >= th.Length ? 1f : (stats.Attraction - from) / (th[stats.Stage] - from));
-            achievement.SetGauge(stats.Achievement / 100f);
-
-            if (lastVacant >= 0)
+            if (lastVacant >= 0 && !Silent)
             {
                 vacant.ShowDelta(stats.VacantCount - lastVacant, false);
                 attraction.ShowDelta(stats.Attraction - lastAttraction);
-                achievement.ShowDelta(stats.Achievement - lastAchievement);
                 newcomer.ShowDelta(stats.Newcomers - lastNewcomers);
-                subsidy.ShowDelta(stats.Subsidies - lastSubsidies);
             }
             lastVacant = stats.VacantCount;
             lastAttraction = stats.Attraction;
-            lastAchievement = stats.Achievement;
             lastNewcomers = stats.Newcomers;
-            lastSubsidies = stats.Subsidies;
 
-            meterFill.anchorMax = new Vector2(1f, stats.Meter);
-            meterFill.offsetMin = new Vector2(4f, 4f);
-            meterFill.offsetMax = new Vector2(-4f, stats.Meter > 0.03f ? -4f : 4f);
-            meterFillImage.color = Color.Lerp(new Color(0.4f, 0.75f, 0.35f), new Color(0.85f, 0.2f, 0.15f), stats.Meter);
         }
     }
 }

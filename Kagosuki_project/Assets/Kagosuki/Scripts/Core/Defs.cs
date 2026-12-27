@@ -69,19 +69,19 @@ namespace Kagosuki
         /// <summary>提案ボタンの2行目の説明</summary>
         public static string ProposalNote(Proposal p) => p switch
         {
-            Proposal.Renovate => "直して、また人が住める家にする",
-            Proposal.Reuse => "建物を残して、カフェや特産品の店にする",
-            Proposal.FindUser => "持ち主のかわりに、使ってくれる人をさがす",
+            Proposal.Renovate => "人が住める家になる　→　移住者をむかえられる",
+            Proposal.Reuse => "カフェになる　→　人が集まり、毎月の収入もふえる",
+            Proposal.FindUser => "使ってくれる人をさがす　→　移住者をむかえられる",
             Proposal.Demolish => "家をなくして、安全な広場にする",
             _ => "",
         };
 
         public static string ProposalSuccess(Proposal p) => p switch
         {
-            Proposal.Renovate => "リフォームが決まった！ これで、人をむかえる準備ができた。",
-            Proposal.Reuse => "カフェ兼特産品ショップとして生まれ変わった！",
-            Proposal.FindUser => "空き家バンクに登録できた！ 全国の人に、この家を見てもらえる。",
-            Proposal.Demolish => "解体して広場になった。倒壊の心配がなくなった。",
+            Proposal.Renovate => "リフォームが決まった！",
+            Proposal.Reuse => "カフェに生まれ変わった！",
+            Proposal.FindUser => "空き家バンクに登録できた！",
+            Proposal.Demolish => "安全な広場になった！",
             _ => "",
         };
 

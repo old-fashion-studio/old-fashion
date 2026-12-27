@@ -48,7 +48,8 @@ namespace Kagosuki
         {
             var stated = (Concern)UnityEngine.Random.Range(0, 4);
             var real = stated;
-            if (UnityEngine.Random.value < b.hiddenConcernChance)
+            bool easy = Goals.Step < Goals.ForResearch; // 慣れるまでは、悩みをそのまま話し、石綿の心配もない
+            if (!easy && UnityEngine.Random.value < b.hiddenConcernChance)
             {
                 while (real == stated) real = (Concern)UnityEngine.Random.Range(0, 4);
             }
@@ -61,7 +62,7 @@ namespace Kagosuki
             // 70歳以上はおじいさん・おばあさん（0, 1）、それより下は 2, 3 の顔
             int portrait = (age >= 70 ? 0 : 2) + UnityEngine.Random.Range(0, 2);
 
-            bool asbestos = UnityEngine.Random.value < b.asbestosChance;
+            bool asbestos = !easy && UnityEngine.Random.value < b.asbestosChance;
             return new OwnerData
             {
                 name = Surnames[UnityEngine.Random.Range(0, Surnames.Length)] + "さん",
@@ -75,7 +76,7 @@ namespace Kagosuki
                 trust = UnityEngine.Random.Range(0, 11),
                 known = known,
                 asbestos = asbestos,
-                asbestosSuspect = asbestos || UnityEngine.Random.value < b.asbestosFalseAlarm,
+                asbestosSuspect = asbestos || !easy && UnityEngine.Random.value < b.asbestosFalseAlarm,
                 trait = (HouseTrait)UnityEngine.Random.Range(0, 4),
             };
         }

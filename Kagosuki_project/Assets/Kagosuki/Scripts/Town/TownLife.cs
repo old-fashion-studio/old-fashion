@@ -55,6 +55,23 @@ namespace Kagosuki
             t.OnMonthPassed += HandleMonth;
         }
 
+        public void Save(SaveData d)
+        {
+            (d.funds, d.exchange, d.demolished, d.leftPeople) = (Funds, Exchange, Demolished, LeftPeople);
+            d.env = (int[])env.Clone();
+            d.households = (int[])households.Clone();
+            (d.nextMigrantMonth, d.lastVacant, d.lastNewcomers, d.lastAttraction, d.lastLine) = (nextMigrantMonth, lastVacant, lastNewcomers, lastAttraction, lastLine);
+        }
+
+        public void Load(SaveData d)
+        {
+            (Funds, Exchange, Demolished, LeftPeople) = (d.funds, d.exchange, d.demolished, d.leftPeople);
+            d.env.CopyTo(env, 0);
+            d.households.CopyTo(households, 0);
+            (nextMigrantMonth, lastVacant, lastNewcomers, lastAttraction, lastLine) = (d.nextMigrantMonth, d.lastVacant, d.lastNewcomers, d.lastAttraction, d.lastLine);
+            OnChanged?.Invoke();
+        }
+
         // ===== 数値 =====
 
         public static string EnvName(Env e) => e switch
@@ -103,21 +120,23 @@ namespace Kagosuki
         /// <summary>住む人を待っている家</summary>
         public List<Building> OpenHomes => town.Buildings.Where(b => b.NeedsResident).ToList();
 
-        public int MonthlyIncome => balance.baseIncome + Facilities * balance.incomePerFacility + Level(Env.Work) * balance.incomePerWork + stats.Newcomers / 5;
+        /// <summary>自分で置いた施設からの、毎月の収入</summary>
+        public System.Func<int> PlacedIncome = () => 0;
+        public int MonthlyIncome => balance.baseIncome + PlacedIncome() + Facilities * balance.incomePerFacility + Level(Env.Work) * balance.incomePerWork + stats.Newcomers / 5;
 
         // ===== 毎月 =====
 
         void HandleMonth(int month)
         {
             AddFunds(MonthlyIncome);
-            AddExchange(-balance.exchangeDecay); // つながりは、放っておくと少しずつうすれる
+            if (Goals.Step > Goals.ForExchange) AddExchange(-balance.exchangeDecay); // つながりは、放っておくと少しずつうすれる
 
             if (month % 12 == 0) queue.Add(() => YearReport(month / 12));
 
             // 魅力度が高い町ほど、移住したい人が早く来る
-            if (month >= nextMigrantMonth && OpenHomes.Count > 0)
+            if (Goals.Step >= Goals.ForMigrants && month >= nextMigrantMonth && OpenHomes.Count > 0)
             {
-                nextMigrantMonth = month + (stats.Stage >= 2 ? 1 : 2);
+                nextMigrantMonth = month + (Goals.Step == Goals.ForMigrants ? 1 : stats.Stage >= 2 ? 3 : 4);
                 queue.Add(MigrantConsult);
             }
         }
@@ -143,7 +162,9 @@ namespace Kagosuki
             var homes = OpenHomes;
             if (homes.Count == 0) return;
             int i;
-            do i = UnityEngine.Random.Range(0, Lines.Length); while (i == lastLine);
+            // 1組目は、いまの町で暮らせる人が来る
+            bool first = households.Sum() == 0 && Enumerable.Range(0, 4).Any(h => Ready((Household)h));
+            do i = UnityEngine.Random.Range(0, Lines.Length); while (first ? !Ready(Lines[i].type) : i == lastLine);
             lastLine = i;
             var (type, line) = Lines[i];
             var face = Townsfolk.Portrait(type == Household.Senior);
@@ -156,16 +177,17 @@ namespace Kagosuki
                 (Household.Senior, "バスの路線と、病院を案内する", $"交通と医療 {Stars(Env.Transport)}", "env_transport", UIKit.Sky),
                 (Household.Founder, "再生した建物で、店を開けると伝える", $"カフェなどの施設 {Facilities}軒（使用中 {CountOf(Household.Founder)}）", "env_shopping", UIKit.Crimson),
             };
+            int choices = Goals.Step <= Goals.ForExchange ? 2 : Goals.Step <= Goals.ForProducts ? 3 : 4; // 慣れるにつれてふやす
             panel.Show("移住したい人が来た！", face,
                 line,
-                answers.OrderBy(_ => UnityEngine.Random.value).Select(a => new EventPanel.Option
+                answers.OrderByDescending(a => a.fits == type).ThenBy(_ => UnityEngine.Random.value).Take(choices).OrderBy(_ => UnityEngine.Random.value).Select(a => new EventPanel.Option
                 {
                     label = a.label,
                     note = a.note,
                     icon = Resources.Load<Sprite>("Art/Icons/" + a.icon),
                     strip = a.strip,
                     onClick = () => Answer(type, a.fits, homes[0], face),
-                }).ToList(), null, $"家は {homes[0].Label} が空いている。この人に、いちばん必要な話は？");
+                }).ToList(), null, $"家は {homes[0].Label} が空いている。何を話す？");
         }
 
         bool Ready(Household h) => h switch
@@ -201,8 +223,6 @@ namespace Kagosuki
                 return;
             }
 
-            home.SetInhabited(true);
-            households[(int)type]++;
             int people = type switch
             {
                 Household.Young => 1 + Level(Env.Work),
@@ -210,14 +230,19 @@ namespace Kagosuki
                 Household.Senior => 2,
                 _ => 2,
             };
-            stats.CompleteTask();
-            stats.AddNewcomers(people);
-            stats.AddAttraction(balance.attractionSettle);
-            AddExchange(3);
-            string extra = type == Household.Founder ? "\n新しい店ができて、町の収入もふえた。" : "";
-            if (type == Household.Founder) AddFunds(40);
-            events.Result($"{name}の移住が決まった！", BuildingArt.Renovated,
-                $"「ここなら暮らせそう。よろしくお願いします！」\n\n{home.Label}の家に、明かりがともった。{extra}\n\n<color=#2f7d46>移住者 +{people}人／魅力度 +{balance.attractionSettle}／交流度 +3</color>", true);
+            ChangeLog changes = null;
+            events.Change($"{name}の移住が決まった！", () => $"「ここなら暮らせそう。よろしくお願いします！」\n{home.Label}の家に、明かりがともった。\n{changes.Text()}",
+                face, home.CurrentSprite, home.transform.position, () =>
+                {
+                    changes = new ChangeLog(stats, this);
+                    home.SetInhabited(true);
+                    households[(int)type]++;
+                    stats.CompleteTask();
+                    stats.AddNewcomers(people);
+                    stats.AddAttraction(balance.attractionSettle);
+                    AddExchange(3);
+                    if (type == Household.Founder) AddFunds(40);
+                });
         }
 
         static string Wants(Household h) => h switch
@@ -233,9 +258,9 @@ namespace Kagosuki
         void YearReport(int year)
         {
             int rate = Exchange >= balance.settleExchange ? 0 : Exchange >= balance.settleExchange / 2 ? 10 : 25;
-            int leave = stats.Newcomers > 0 && rate > 0 ? Mathf.Max(1, stats.Newcomers * rate / 100) : 0;
+            int leave = stats.Newcomers > 0 && rate > 0 && Goals.Step > Goals.ForExchange ? Mathf.Max(1, stats.Newcomers * rate / 100) : 0;
             string settle;
-            if (stats.Newcomers == 0) settle = "まだ、移住してきた人はいない。";
+            if (stats.Newcomers == 0) settle = "住む人をむかえる準備は、これからだ。";
             else if (leave == 0) settle = "<color=#2f7d46>町の人とのつながりができて、移住者はみんな町に残った！</color>";
             else
             {

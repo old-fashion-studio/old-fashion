@@ -28,6 +28,6 @@ namespace Kagosuki
         public static Sprite Facility => Load("cafe");
         public static Sprite Plaza => Load("plaza");
 
-        static Sprite Load(string name) => Resources.Load<Sprite>(Folder + name);
+        public static Sprite Load(string name) => Resources.Load<Sprite>(Folder + name);
     }
 }
